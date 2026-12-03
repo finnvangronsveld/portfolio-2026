@@ -253,7 +253,9 @@ function screenTexture() {
 }
 
 /** Finn's own photos, shown in the Photos app on the laptop. Files live in /lab/product/photos. */
-export const PHOTOS = ["saf-591", "saf-219", "saf-402", "saf-552", "saf-242", "saf-409", "saf-319", "saf-455", "saf-513", "saf-446", "saf-584"];
+export const PHOTOS = [
+  "saf-219", "saf-230", "saf-236", "saf-242", "saf-246", "saf-267", "saf-281", "saf-296", "saf-301", "saf-319", "saf-321", "saf-323", "saf-346", "saf-360", "saf-389", "saf-402", "saf-403", "saf-407", "saf-409", "saf-411", "saf-413", "saf-415", "saf-431", "saf-433", "saf-434", "saf-437", "saf-439", "saf-446", "saf-447", "saf-448", "saf-455", "saf-461", "saf-488", "saf-501", "saf-506", "saf-509", "saf-513", "saf-522", "saf-525", "saf-542", "saf-548", "saf-549", "saf-552", "saf-555", "saf-557", "saf-559", "saf-560", "saf-568", "saf-571", "saf-575", "saf-581", "saf-584", "saf-586", "saf-591", "saf-598",
+];
 type Desk = { open: boolean; index: number; count: number; photo: HTMLImageElement | null };
 /** Clickable spots on the desktop itself (the app icon, and the buttons of its window), as screen fractions. */
 const DESK_HITS: { action: "open" | "close" | "next" | "prev"; x0: number; y0: number; x1: number; y1: number }[] = [];
