@@ -384,8 +384,20 @@ void main(){
   sky += vec3(1., .93, .78) * bands * reach * .12;
   vec3 room = vec3(.925, .915, .895) - dot(p, p) * .035;
   // a coloured floodlight on the wall behind the laptop, a different tint in every chapter
-  vec2 f = (p - uFloodAt) / vec2(1.25, .95);
-  room = mix(room, uFlood, (exp(-dot(f, f) * 2.2) * .6 + exp(-dot(f, f) * .5) * .2) * uFloodOn);
+  // It behaves like a lamp standing low behind the laptop and aimed up the wall: a hot, nearly white
+  // core close to the lamp, a wash that widens and fades as it climbs, colour that is strongest in the
+  // falloff, and a room that sits a little darker where the light does not reach.
+  vec2 d2 = p - (uFloodAt + vec2(0., -.3));
+  float up = max(d2.y, 0.);
+  float w = .3 + up * .6;
+  float cone = exp(-pow(d2.x / w, 2.)) * smoothstep(-.2, .14, d2.y) / (1. + pow(up * 1.45, 2.));
+  vec2 f = (p - uFloodAt) / vec2(1.3, 1.);
+  float halo = exp(-dot(f, f) * .9);
+  float breathe = 1. + sin(uTime * .35) * .025;
+  float amt = clamp((cone * 1.02 + halo * .13) * breathe, 0., .94) * uFloodOn;
+  vec3 tint = mix(uFlood, vec3(1., .99, .97), smoothstep(.4, 1., cone) * .6);
+  room *= 1. - .17 * uFloodOn * (1. - halo * .7);
+  room = mix(room, tint, amt);
   gl_FragColor = vec4(pre(mix(sky, room, uCalm)), 1.);
 }`;
 
@@ -524,10 +536,17 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
   scene.add(backdrop);
 
   // the same floodlight as a real lamp behind the laptop, so its colour also catches the edges of the metal
-  const flood = new THREE.PointLight(0xffffff, 0, 14, 1.6);
-  flood.position.set(0, 2.2, -4.5);
-  scene.add(flood);
-  const FLOODS = [new THREE.Vector3(0.66, 0.78, 0.93), new THREE.Vector3(0.74, 0.9, 0.72), new THREE.Vector3(0.82, 0.76, 0.95)];
+  // (a spot with a shadow, so the lid blocks it: it rims the edges and never lights the keys through the screen)
+  const flood = new THREE.SpotLight(0xffffff, 0, 16, 0.62, 1, 1.5);
+  flood.position.set(0, 0.5, -3.6);
+  flood.target.position.set(0, 1.1, 0);
+  flood.castShadow = true;
+  flood.shadow.mapSize.set(1024, 1024);
+  flood.shadow.bias = -0.0006;
+  flood.shadow.normalBias = 0.03;
+  flood.shadow.radius = 4;
+  scene.add(flood, flood.target);
+  const FLOODS = [new THREE.Vector3(0.55, 0.72, 0.96), new THREE.Vector3(0.6, 0.9, 0.62), new THREE.Vector3(0.78, 0.65, 0.98)];
   const floodNow = new THREE.Vector3();
   const floodAt = new THREE.Vector3();
 
@@ -875,7 +894,7 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
     skyMat.uniforms.uFloodOn.value = floodOn;
     skyMat.uniforms.uFloodAt.value.set(floodAt.x * 0.5 * camera.aspect, floodAt.y * 0.5);
     flood.color.setRGB(floodNow.x, floodNow.y, floodNow.z, THREE.SRGBColorSpace);
-    flood.intensity = floodOn * 5;
+    flood.intensity = floodOn * 9;
     grade.uniforms.uMood.value = 1 - calm;
     grade.uniforms.uTime.value = still ? 0 : t;
     skyMat.uniforms.uTime.value = still ? 0 : t;
