@@ -22,6 +22,30 @@ function Words({ text, accent }: { text: string; accent?: string }) {
   );
 }
 
+/** The projects, in the order of the screenshots in scene.ts. Wording follows what Finn said about each. */
+const PROJECT_INFO = [
+  { name: "DriverDash", meta: "A pay tracker for chauffeurs. Built for myself, now used by other drivers too.", host: "driverdash.be" },
+  { name: "FlipForward", meta: "My own web agency. Founder.", host: "flipforward.be" },
+  { name: "Skolio", meta: "Co-founder, with three classmates. Work in progress.", host: "skolio.be" },
+  { name: "FlavorChef", meta: "A school project about AI.", host: "flavorchef.finnvangronsveld.be" },
+  { name: "Ground Field", meta: "One of my first FlipForward clients. Website and logo.", host: "groundfield.flipforward.be" },
+];
+
+const TIMELINE: [string, string][] = [
+  ["2017 – 2024", "Sint-Clara College, Arendonk. ASO STEM"],
+  ["Feb 2023", "First client website"],
+  ["Summer 2023", "Morocco, then the World Scout Jamboree in South Korea"],
+  ["Sep 2023", "Started as a DJ"],
+  ["2024", "Applied Computer Science, Thomas More Geel"],
+  ["Jul 2024", "Bali and Java"],
+  ["Nov 2025", "Private chauffeur at Get Driven"],
+  ["Feb 2026", "Founded ATLAZ Records, my one-person business"],
+  ["Jul 2026", "South Africa"],
+  ["Oct 2026", "FlipForward, my web agency, joins the business"],
+  ["Mar 2027", "Internship at VanRoey, Turnhout (planned)"],
+  ["2027", "Graduation (planned)"],
+];
+
 function Mark() {
   return (
     <svg className={s.mark} viewBox="999 999 8002 8002" role="img" aria-label="Finn Vangronsveld">
@@ -51,7 +75,7 @@ export default function Product() {
     const onMove = (e: PointerEvent) => scene.setPointer((e.clientX / window.innerWidth) * 2 - 1, (e.clientY / window.innerHeight) * 2 - 1);
     if (fine && !reduced) window.addEventListener("pointermove", onMove);
 
-    const CHAPTERS = ["landing", "meet", "about", "features", "projects"];
+    const CHAPTERS = ["landing", "meet", "about", "features", "projects", "timeline"];
     let onKey: ((e: KeyboardEvent) => void) | undefined;
 
     const ctx = gsap.context(() => {
@@ -105,6 +129,8 @@ export default function Product() {
         gsap.to(nav, { autoAlpha: next === 0 ? 0 : 1, y: next === 0 ? -12 : 0, duration: 0.8, ease: "sine.out" });
         gsap.to(q("[data-bar]"), { opacity: next === 0 ? 1 : 0, duration: 0.5 });
         q("[data-go]").forEach((b, i) => b.toggleAttribute("data-active", i === next));
+        q("[data-chapter]").forEach((c, i) => c.toggleAttribute("data-current", i === next));
+        el.toggleAttribute("data-past", next !== 0);
         const distance = Math.abs(next - index);
         index = next;
         const counter = q("[data-counter]")[0];
@@ -121,6 +147,12 @@ export default function Product() {
         const info = q("[data-project]");
         gsap.to(info, { opacity: 0, filter: blur(10), y: reduced ? 0 : -8, duration: 0.3, onComplete: () => {
           q("[data-project-n]").forEach((n) => (n.textContent = `0${project + 1}`));
+          const now = PROJECT_INFO[project];
+          q("[data-project-name]")[0].textContent = now.name;
+          q("[data-project-meta]")[0].textContent = now.meta;
+          const link = q("[data-project-link]")[0] as HTMLAnchorElement;
+          link.textContent = now.host;
+          link.href = `https://${now.host}`;
           gsap.fromTo(info, { y: reduced ? 0 : 8 }, { opacity: 1, filter: "blur(0px)", y: 0, duration: 0.7, ease: "sine.out", stagger: 0.08 });
         } });
         gsap.delayedCall(reduced ? 0.05 : 0.9, () => { busy = false; });
@@ -194,8 +226,8 @@ export default function Product() {
             <h1 className={s.title}>
               <Words text="Finn Vangronsveld" accent="Vangronsveld" />
             </h1>
-            <p className={`${s.sub} ${s.todo}`}>
-              <Words text="[ tagline? ]" />
+            <p className={s.sub}>
+              <Words text="Driven and curious." />
             </p>
           </section>
 
@@ -204,8 +236,8 @@ export default function Product() {
             <h2 className={s.srOnly}>
               <Words text="Meet Finn" accent="Finn" />
             </h2>
-            <p className={`${s.sub} ${s.todo}`}>
-              <Words text="[ one sentence about you? ]" />
+            <p className={s.sub}>
+              <Words text="Applied Computer Science student and founder of FlipForward, a one-person web agency." />
             </p>
           </section>
 
@@ -215,18 +247,21 @@ export default function Product() {
                 <Words text="About me" />
               </p>
               <h2 className={s.aboutTitle} data-line>
-                <Words text="[ who are you, in one line? ]" />
+                <Words text="The bridge between the client and IT." />
               </h2>
               <i className={s.rule} data-rule />
               <ul className={s.facts}>
                 <li data-line>
-                  <Words text="[ what do you study or do? ]" />
+                  <Words text="Third year of Applied Computer Science at Thomas More Geel, graduating in 2027." />
                 </li>
                 <li data-line>
-                  <Words text="[ what are you looking for, and when? ]" />
+                  <Words text="Most drawn to project management and AI. Open to jobs and freelance work." />
                 </li>
                 <li data-line>
-                  <Words text="[ where are you based? ]" />
+                  <Words text="Based in the Kempen, Belgium." />
+                </li>
+                <li data-line>
+                  <Words text="A scout for fifteen years, a leader for four. Photography on the side." />
                 </li>
               </ul>
             </div>
@@ -238,18 +273,21 @@ export default function Product() {
                 <Words text="Features" />
               </p>
               <h2 className={s.aboutTitle}>
-                <Words text="[ what are you good at? ]" />
+                <Words text="What I bring." />
               </h2>
               <i className={s.rule} data-rule />
               <ul className={s.facts}>
                 <li>
-                  <Words text="[ strength 1, with proof? ]" />
+                  <Words text="Bridge between client and IT. Social, and the project manager in every school project." />
                 </li>
                 <li>
-                  <Words text="[ strength 2, with proof? ]" />
+                  <Words text="Ideas first, AI to build. I like inventing projects and let AI do much of the building." />
                 </li>
                 <li>
-                  <Words text="[ strength 3, with proof? ]" />
+                  <Words text="A creative eye. Photography, content creation and DJ sets." />
+                </li>
+                <li className={s.skills}>
+                  <Words text="Java · C# · .NET · PHP · Python · React · SQL" />
                 </li>
               </ul>
             </div>
@@ -261,12 +299,21 @@ export default function Product() {
                 <Words text="Projects" />
               </p>
               <h2 className={`${s.aboutTitle} ${s.projectTitle}`} data-project>
-                <span data-word>
-                  [ project <span data-project-n>01</span>: name? ]
+                <span data-word data-project-name>
+                  {PROJECT_INFO[0].name}
                 </span>
               </h2>
               <p className={`${s.projectMeta} ${s.todo}`} data-project>
-                <span data-word>[ your role &middot; what it achieved &middot; link? ]</span>
+                <span data-word data-project-meta>
+                  {PROJECT_INFO[0].meta}
+                </span>
+              </p>
+              <p className={s.projectMeta} data-project>
+                <span data-word>
+                  <a className={s.projectLink} data-project-link href={`https://${PROJECT_INFO[0].host}`} target="_blank" rel="noopener noreferrer">
+                    {PROJECT_INFO[0].host}
+                  </a>
+                </span>
               </p>
               <p className={s.projectCount} data-fade>
                 <span data-project-n>01</span> / 0{PROJECT_COUNT}
@@ -274,8 +321,32 @@ export default function Product() {
             </div>
           </section>
 
+          <section className={`${s.chapter} ${s.about} ${s.features} ${s.timeline}`} data-chapter="timeline">
+            <div className={s.aboutText}>
+              <p className={s.eyebrow}>
+                <Words text="Timeline" />
+              </p>
+              <h2 className={s.aboutTitle}>
+                <Words text="So far." />
+              </h2>
+              <i className={s.rule} data-rule />
+              <ol className={s.steps}>
+                {TIMELINE.map(([when, what]) => (
+                  <li key={when + what}>
+                    <span className={s.when}>
+                      <Words text={when} />
+                    </span>
+                    <span>
+                      <Words text={what} />
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          </section>
+
           <nav className={s.nav} data-nav aria-label="Chapters">
-            {["Home", "Meet", "About", "Features", "Projects"].map((label) => (
+            {["Home", "Meet", "About", "Features", "Projects", "Timeline"].map((label) => (
               <button key={label} type="button" data-go>
                 {label}
               </button>
@@ -291,7 +362,7 @@ export default function Product() {
           <p className={s.counter} data-ui aria-hidden="true">
             <span data-counter>01</span>
             <i />
-            <span>05</span>
+            <span>06</span>
           </p>
 
           <p className={s.credit}>

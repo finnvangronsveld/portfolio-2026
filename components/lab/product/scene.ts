@@ -77,7 +77,7 @@ const SOCIALS: { id: "github" | "linkedin" | "instagram" | "mail"; url: string }
   { id: "github", url: "https://github.com/finnvangronsveld" },
   { id: "linkedin", url: "https://www.linkedin.com/in/finnvangronsveld/" },
   { id: "instagram", url: "https://www.instagram.com/finnvangronsveld/" },
-  { id: "mail", url: "mailto:finn@flipforward.be" },
+  { id: "mail", url: "mailto:finnvangronsveld@gmail.com" },
 ];
 /** Where each clickable shortcut sits on the screen, as fractions of its width and height. */
 const SOCIAL_HITS: { index: number; url: string; x0: number; y0: number; x1: number; y1: number }[] = [];
@@ -243,13 +243,141 @@ function screenTexture() {
   x.fillStyle = "#f3ece0";
   drawMark(x, (view.width - 150) / 2, (view.height - 150) / 2 - 30, 150);
   x.setTransform(1, 0, 0, 1, 0, 0);
-  const bare = copyOf(c);
-  drawTaskbar(x, c.width, c.height);
   const t = new THREE.CanvasTexture(c);
-  t.userData.bare = bare;
+  t.userData.wall = copyOf(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 8;
+  paintDesktop(t, { open: false, index: 0, count: PHOTOS.length, photo: null });
   return t;
+}
+
+/** Finn's own photos, shown in the Photos app on the laptop. Files live in /lab/product/photos. */
+export const PHOTOS = ["saf-591"];
+type Desk = { open: boolean; index: number; count: number; photo: HTMLImageElement | null };
+/** Clickable spots on the desktop itself (the app icon, and the buttons of its window), as screen fractions. */
+const DESK_HITS: { action: "open" | "close" | "next" | "prev"; x0: number; y0: number; x1: number; y1: number }[] = [];
+
+/** Redraws the desktop: wallpaper, the Photos icon, and the Photos window when it is open. */
+function paintDesktop(tex: THREE.Texture, desk: Desk) {
+  const c = tex.image as HTMLCanvasElement;
+  const x = c.getContext("2d")!;
+  const W = 1280;
+  const H = 800;
+  x.setTransform(1, 0, 0, 1, 0, 0);
+  x.drawImage(tex.userData.wall as HTMLCanvasElement, 0, 0);
+  x.setTransform(c.width / W, 0, 0, c.height / H, 0, 0);
+  DESK_HITS.length = 0;
+  const hit = (action: "open" | "close" | "next" | "prev", px: number, py: number, w: number, h: number) => DESK_HITS.push({ action, x0: px / W, y0: py / H, x1: (px + w) / W, y1: (py + h) / H });
+
+  // the app icon: a small landscape in a rounded tile, with its name underneath
+  const ix = 44;
+  const iy = 44;
+  const tile = 68;
+  const sky = x.createLinearGradient(0, iy, 0, iy + tile);
+  sky.addColorStop(0, "#f0b77c");
+  sky.addColorStop(1, "#6a89a7");
+  x.save();
+  x.beginPath();
+  x.roundRect(ix, iy, tile, tile, 16);
+  x.clip();
+  x.fillStyle = sky;
+  x.fillRect(ix, iy, tile, tile);
+  x.fillStyle = "#fbf1dc";
+  x.beginPath();
+  x.arc(ix + 48, iy + 22, 8, 0, Math.PI * 2);
+  x.fill();
+  x.fillStyle = "#202855";
+  x.beginPath();
+  x.moveTo(ix - 4, iy + tile);
+  x.lineTo(ix + 24, iy + 32);
+  x.lineTo(ix + 42, iy + 52);
+  x.lineTo(ix + 54, iy + 40);
+  x.lineTo(ix + tile + 6, iy + tile);
+  x.fill();
+  x.restore();
+  x.fillStyle = "#f3ece0";
+  x.textAlign = "center";
+  x.font = "400 15px Georgia, serif";
+  x.shadowColor = "rgba(0,0,0,0.6)";
+  x.shadowBlur = 6;
+  x.fillText("Photos", ix + tile / 2, iy + tile + 22);
+  x.shadowBlur = 0;
+  hit("open", ix - 8, iy - 8, tile + 16, tile + 40);
+
+  if (desk.open) {
+    const wx = 200;
+    const wy = 48;
+    const ww = 880;
+    const wh = 644;
+    const bar = 44;
+    x.shadowColor = "rgba(0,0,0,0.55)";
+    x.shadowBlur = 50;
+    x.shadowOffsetY = 18;
+    x.fillStyle = "#15171d";
+    roundRect(x, wx, wy, ww, wh, 14);
+    x.shadowBlur = 0;
+    x.shadowOffsetY = 0;
+    x.save();
+    x.beginPath();
+    x.roundRect(wx, wy, ww, wh, 14);
+    x.clip();
+    const px = wx;
+    const py = wy + bar;
+    const pw = ww;
+    const ph = wh - bar;
+    if (desk.photo) {
+      const k = Math.max(pw / desk.photo.width, ph / desk.photo.height);
+      const dw = desk.photo.width * k;
+      const dh = desk.photo.height * k;
+      x.drawImage(desk.photo, px + (pw - dw) / 2, py + (ph - dh) / 2, dw, dh);
+    } else {
+      x.fillStyle = "#1d2029";
+      x.fillRect(px, py, pw, ph);
+    }
+    x.fillStyle = "#1f222b";
+    x.fillRect(wx, wy, ww, bar);
+    x.restore();
+    x.fillStyle = "rgba(243,236,224,0.9)";
+    x.textAlign = "left";
+    x.font = "400 16px Georgia, serif";
+    x.fillText("Photos", wx + 18, wy + 28);
+    x.textAlign = "center";
+    x.fillStyle = "rgba(243,236,224,0.55)";
+    x.fillText(`${desk.index + 1} / ${desk.count}`, wx + ww / 2, wy + 28);
+    // close
+    x.strokeStyle = "rgba(243,236,224,0.9)";
+    x.lineWidth = 2;
+    x.lineCap = "round";
+    const cx = wx + ww - 26;
+    const cy = wy + bar / 2;
+    x.beginPath();
+    x.moveTo(cx - 6, cy - 6);
+    x.lineTo(cx + 6, cy + 6);
+    x.moveTo(cx + 6, cy - 6);
+    x.lineTo(cx - 6, cy + 6);
+    x.stroke();
+    hit("close", cx - 20, wy, 40, bar);
+    if (desk.count > 1) {
+      for (const dir of [-1, 1]) {
+        const ax = dir < 0 ? wx + 34 : wx + ww - 34;
+        const ay = py + ph / 2;
+        x.fillStyle = "rgba(15,17,22,0.6)";
+        x.beginPath();
+        x.arc(ax, ay, 22, 0, Math.PI * 2);
+        x.fill();
+        x.beginPath();
+        x.moveTo(ax - dir * 4, ay - 8);
+        x.lineTo(ax + dir * 4, ay);
+        x.lineTo(ax - dir * 4, ay + 8);
+        x.stroke();
+        hit(dir < 0 ? "prev" : "next", ax - 26, ay - 26, 52, 52);
+      }
+    }
+  }
+  x.setTransform(1, 0, 0, 1, 0, 0);
+  tex.userData.bare = copyOf(c);
+  drawTaskbar(x, c.width, c.height);
+  tex.needsUpdate = true;
 }
 
 /** Brushed aluminium: fine streaks along one direction. Read as both gloss variation and relief. */
@@ -293,54 +421,70 @@ function weaveTexture() {
   return t;
 }
 
-/** How many projects the carousel holds. Placeholders until Finn supplies the real ones. */
-export const PROJECT_COUNT = 5;
+/** The projects, in order. Each has a screenshot of the live site in /lab/product/projects. */
+export const PROJECTS = [
+  { shot: "driverdash", host: "driverdash.be" },
+  { shot: "flipforward", host: "flipforward.be" },
+  { shot: "skolio", host: "skolio.be" },
+  { shot: "flavorchef", host: "flavorchef.finnvangronsveld.be" },
+  { shot: "groundfield", host: "groundfield.flipforward.be" },
+];
+export const PROJECT_COUNT = PROJECTS.length;
 
-/** A stand-in for a project's site: browser bar, a number, and a note that the screenshot is still missing. */
-function projectTexture(n: number, blurred: boolean) {
+/**
+ * A project on the laptop: a browser window with the site's address and a screenshot of the live site.
+ * Returns the sharp picture for the screen and a blurred one for the cards hanging beside it; both fill
+ * in once the screenshot has loaded.
+ */
+function projectTextures(n: number) {
   const c = document.createElement("canvas");
-  c.width = 1280;
-  c.height = 800;
-  const x = c.getContext("2d")!;
-  const tones = [["#27303d", "#141a22"], ["#3a322b", "#1a1512"], ["#28352f", "#121a16"], ["#352a35", "#18121a"], ["#2f2f2b", "#151513"]][n % 5];
-  const bg = x.createLinearGradient(0, 0, c.width, c.height);
-  bg.addColorStop(0, tones[0]);
-  bg.addColorStop(1, tones[1]);
-  x.fillStyle = bg;
-  x.fillRect(0, 0, c.width, c.height);
-  x.fillStyle = "rgba(255,255,255,0.07)";
-  x.fillRect(0, 0, c.width, 56);
-  x.fillStyle = "rgba(255,255,255,0.28)";
-  for (let i = 0; i < 3; i++) {
-    x.beginPath();
-    x.arc(34 + i * 26, 28, 7, 0, Math.PI * 2);
-    x.fill();
+  c.width = 1600;
+  c.height = 1000;
+  const soft = document.createElement("canvas");
+  soft.width = 640;
+  soft.height = 400;
+  const sharpT = new THREE.CanvasTexture(c);
+  const softT = new THREE.CanvasTexture(soft);
+  for (const t of [sharpT, softT]) {
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 8;
   }
-  x.fillStyle = "rgba(255,255,255,0.1)";
-  x.fillRect(360, 14, 560, 28);
-  x.fillStyle = "#f3ece0";
-  x.textAlign = "center";
-  x.font = "italic 400 150px Georgia, serif";
-  x.fillText(`Project 0${n + 1}`, c.width / 2, 440);
-  x.font = "400 30px Georgia, serif";
-  x.fillStyle = "rgba(243,236,224,0.6)";
-  x.fillText("[ screenshot of this site? ]", c.width / 2, 520);
-  const bare = copyOf(c);
-  drawTaskbar(x, c.width, c.height);
-  let out = c;
-  if (blurred) {
-    out = document.createElement("canvas");
-    out.width = 640;
-    out.height = 400;
-    const o = out.getContext("2d")!;
+  const paint = (img?: HTMLImageElement) => {
+    const x = c.getContext("2d")!;
+    const k = c.width / 1280;
+    const bar = 48 * k;
+    x.fillStyle = "#14161b";
+    x.fillRect(0, 0, c.width, c.height);
+    if (img) {
+      const s = c.width / img.width;
+      x.drawImage(img, 0, bar, c.width, img.height * s);
+    }
+    x.fillStyle = "#23262e";
+    x.fillRect(0, 0, c.width, bar);
+    x.fillStyle = "rgba(255,255,255,0.3)";
+    for (let i = 0; i < 3; i++) {
+      x.beginPath();
+      x.arc((30 + i * 22) * k, bar / 2, 6 * k, 0, Math.PI * 2);
+      x.fill();
+    }
+    x.fillStyle = "rgba(255,255,255,0.09)";
+    roundRect(x, c.width / 2 - 260 * k, 10 * k, 520 * k, 28 * k, 14 * k);
+    x.fillStyle = "rgba(243,236,224,0.8)";
+    x.textAlign = "center";
+    x.font = `400 ${15 * k}px Georgia, serif`;
+    x.fillText(PROJECTS[n].host, c.width / 2, bar / 2 + 5 * k);
+    sharpT.userData.bare = copyOf(c);
+    drawTaskbar(x, c.width, c.height);
+    const o = soft.getContext("2d")!;
     o.filter = "blur(9px)";
-    o.drawImage(c, 0, 0, 640, 400);
-  }
-  const t = new THREE.CanvasTexture(out);
-  if (!blurred) t.userData.bare = bare;
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 8;
-  return t;
+    o.drawImage(c, 0, 0, soft.width, soft.height);
+    sharpT.needsUpdate = softT.needsUpdate = true;
+  };
+  paint();
+  const img = new Image();
+  img.onload = () => paint(img);
+  img.src = `/lab/product/projects/${PROJECTS[n].shot}.jpg`;
+  return { sharp: sharpT, soft: softT };
 }
 
 function moteTexture() {
@@ -546,7 +690,7 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
   flood.shadow.normalBias = 0.03;
   flood.shadow.radius = 4;
   scene.add(flood, flood.target);
-  const FLOODS = [new THREE.Vector3(0.55, 0.72, 0.96), new THREE.Vector3(0.6, 0.9, 0.62), new THREE.Vector3(0.78, 0.65, 0.98)];
+  const FLOODS = [new THREE.Vector3(0.55, 0.72, 0.96), new THREE.Vector3(0.6, 0.9, 0.62), new THREE.Vector3(0.78, 0.65, 0.98), new THREE.Vector3(0.99, 0.76, 0.56)];
   const floodNow = new THREE.Vector3();
   const floodAt = new THREE.Vector3();
 
@@ -585,7 +729,7 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
   const markMat = new THREE.MeshStandardMaterial({ color: 0x2c2d31, metalness: 0.6, roughness: 0.32 });
   const screenMap = screenTexture();
   // the projects: the current one fills the laptop screen, its neighbours hang out of focus on either side
-  const projects = Array.from({ length: PROJECT_COUNT }, (_, i) => ({ sharp: projectTexture(i, false), soft: projectTexture(i, true) }));
+  const projects = Array.from({ length: PROJECT_COUNT }, (_, i) => projectTextures(i));
   const gallery = new THREE.Group();
   gallery.position.set(0, 1.12, -1.15);
   scene.add(gallery);
@@ -753,7 +897,7 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
   // and that spot is looked up among the shortcuts drawn there.
   const ray = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
-  const shortcutAt = (e: PointerEvent | MouseEvent) => {
+  const spotAt = (e: PointerEvent | MouseEvent) => {
     if (!screenMesh || !screenMat || screenMat.emissiveIntensity < 0.3) return null;
     const box = canvas.getBoundingClientRect();
     ndc.set(((e.clientX - box.left) / box.width) * 2 - 1, -((e.clientY - box.top) / box.height) * 2 + 1);
@@ -763,7 +907,33 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
     // the panel's texture runs right to left, and canvas rows run top to bottom
     const u = 1 - hit.uv.x;
     const v = 1 - hit.uv.y;
-    return SOCIAL_HITS.find((h) => u >= h.x0 && u <= h.x1 && v >= h.y0 && v <= h.y1) ?? null;
+    return { u, v };
+  };
+  const shortcutAt = (e: PointerEvent | MouseEvent) => {
+    const at = spotAt(e);
+    return at ? SOCIAL_HITS.find((h) => at.u >= h.x0 && at.u <= h.x1 && at.v >= h.y0 && at.v <= h.y1) ?? null : null;
+  };
+  // the desktop's own buttons only exist while the desktop is what the screen shows
+  const deskAt = (e: PointerEvent | MouseEvent) => {
+    if (screenMat?.emissiveMap !== screenMap) return null;
+    const at = spotAt(e);
+    return at ? DESK_HITS.find((h) => at.u >= h.x0 && at.u <= h.x1 && at.v >= h.y0 && at.v <= h.y1) ?? null : null;
+  };
+  const desk = { open: false, index: 0, count: PHOTOS.length, photo: null as HTMLImageElement | null };
+  const photos: (HTMLImageElement | undefined)[] = [];
+  const showPhoto = () => {
+    const i = desk.index;
+    desk.photo = photos[i]?.complete ? photos[i]! : null;
+    if (!photos[i]) {
+      const img = new Image();
+      img.onload = () => {
+        if (desk.index === i) showPhoto();
+      };
+      img.src = `/lab/product/photos/${PHOTOS[i]}.jpg`;
+      photos[i] = img;
+    }
+    paintDesktop(screenMap, desk);
+    painted = null;
   };
   let hovered = -1;
   const hover: Hover = SOCIALS.map(() => 0);
@@ -771,14 +941,20 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
   const onHover = (e: PointerEvent) => {
     const hit = shortcutAt(e);
     hovered = hit ? hit.index : -1;
-    canvas.style.cursor = hit ? "pointer" : "";
+    canvas.style.cursor = hit || deskAt(e) ? "pointer" : "";
   };
   const onLeave = () => {
     hovered = -1;
   };
   const onClick = (e: MouseEvent) => {
     const hit = shortcutAt(e);
-    if (hit) window.open(hit.url, "_blank", "noopener,noreferrer");
+    if (hit) return void window.open(hit.url, "_blank", "noopener,noreferrer");
+    const spot = deskAt(e);
+    if (!spot) return;
+    if (spot.action === "open") desk.open = true;
+    else if (spot.action === "close") desk.open = false;
+    else desk.index = (desk.index + (spot.action === "next" ? 1 : -1) + desk.count) % desk.count;
+    showPhoto();
   };
   canvas.addEventListener("pointermove", onHover);
   canvas.addEventListener("pointerleave", onLeave);
@@ -803,7 +979,8 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
     // lets go of it and sinks behind the laptop. From there the scroll walks the camera round to the front.
     const a = glide(0, 1, p);
     const b = glide(1, 2, p);
-    const lidOpen = mix(mix(0, 97, glide(0.2, 0.95, intro)), 106, a);
+    const e = glide(4, 5, p);
+    const lidOpen = mix(mix(mix(0, 97, glide(0.2, 0.95, intro)), 106, a), 0, glide(4.05, 4.8, p));
     setLid(lidOpen);
     laptop.updateMatrixWorld(true);
     mark.getWorldPosition(markPos);
@@ -817,11 +994,13 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
     // a slow walk round to the laptop's side, in closer, with the sun passing behind it on the way
     const aside: Shot = portrait ? { az: 0.95, el: 0.1, r: reach * 1.05, x: 0, y: -0.75 } : { az: 1.02, el: 0.09, r: 10.8, x: -1.75, y: 1.05 };
     // features: in close, looking down across the keys, with the laptop to the left of the words
-    const detail: Shot = portrait ? { az: -0.45, el: 0.62, r: reach * 0.7, x: 0, y: -1.1 } : { az: -0.6, el: 0.58, r: 6.4, x: 1.5, y: 0.2 };
+    const detail: Shot = portrait ? { az: -0.45, el: 0.62, r: reach * 0.8, x: 0, y: -2.05 } : { az: -0.6, el: 0.58, r: 6.4, x: 1.8, y: 0.2 };
     const c = glide(2, 3, p);
     const showcase: Shot = { az: 0, el: 0.08, r: Math.max(9.4, reach * 0.98), x: 0, y: portrait ? 1.75 : 1.85 };
     const d = glide(3, 4, p);
-    const shot = blend(blend(blend(blend(landing, front, a), aside, b), detail, c), showcase, d);
+    // timeline: the lid is shut again, seen from behind and above so the mark is back, the laptop off to the left
+    const closed: Shot = portrait ? { az: Math.PI + 0.35, el: 0.6, r: reach * 1.05, x: 0, y: -2.5 } : { az: Math.PI + 0.5, el: 0.5, r: 10.2, x: 2.0, y: 0.1 };
+    const shot = blend(blend(blend(blend(blend(landing, front, a), aside, b), detail, c), showcase, d), closed, e);
     // the camera holds still; only the laptop answers the pointer (see below), so words in the scene stay put
     const az = shot.az;
     const el = Math.min(1.55, shot.el);
@@ -835,7 +1014,8 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
 
     // The sky turns with the story, so the low sun always sits behind the laptop, off to one side:
     // you look into the light in every chapter, and the shadow swings round as you scroll.
-    const sunAz = mix(mix(SUN_AZIMUTH, Math.PI + 0.62, a), Math.PI + (portrait ? 0.5 : 0.6), b);
+    // (for the closed laptop it swings on round to the far side again, so the lid is not staring into it)
+    const sunAz = mix(mix(mix(SUN_AZIMUTH, Math.PI + 0.62, a), Math.PI + (portrait ? 0.5 : 0.6), b), Math.PI * 2 + SUN_AZIMUTH, e);
     scene.environmentRotation.y = sunAz - skyAz;
     sun.position.set(Math.sin(sunAz) * Math.cos(sunEl), Math.sin(sunEl), Math.cos(sunAz) * Math.cos(sunEl)).multiplyScalar(18);
     fill.position.set(-Math.sin(sunAz) * 8, 4, -Math.cos(sunAz) * 8);
@@ -867,15 +1047,20 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
       }
       const swap = 1 - smooth(0, 0.14, Math.abs(p - 3.45));
       const between = mix(1, smooth(0, 0.35, Math.abs(Math.cos(Math.PI * state.slide))), d);
-      screenMat.emissiveIntensity = lit * mix(0.72, 0.95, d) * (1 - swap) * between;
+      screenMat.emissiveIntensity = lit * mix(0.72, 0.95, d) * (1 - swap) * between * (1 - smooth(4.2, 4.7, p));
     }
-    gallery.visible = d > 0.01;
+    // on the closed lid the mark is seen at a shallow angle against a bright room: matte keeps it dark and readable
+    markMat.metalness = mix(0.6, 0.05, e);
+    markMat.roughness = mix(0.32, 0.85, e);
+    markMat.envMapIntensity = mix(1, 0.25, e);
+    const hang = d * (1 - smooth(4, 4.35, p));
+    gallery.visible = hang > 0.01;
     cards.forEach((card, i) => {
       const off = i - state.slide;
       const far = Math.abs(off);
       card.position.set(off * 3.75, 0, -far * 0.6);
       card.rotation.y = -off * 0.22;
-      (card.material as THREE.MeshBasicMaterial).opacity = d * 0.82 * smooth(0.45, 0.95, far) * (1 - smooth(1.3, 2.2, far));
+      (card.material as THREE.MeshBasicMaterial).opacity = hang * 0.82 * smooth(0.45, 0.95, far) * (1 - smooth(1.3, 2.2, far));
     });
 
     // the look per chapter: moody against the light on the landing, softer and more out of focus behind the text
@@ -884,7 +1069,7 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
     backTitle.position.y = 2.42 + (1 - smooth(0.55, 1, p)) * 0.25;
     backTitle.scale.setScalar(portrait ? 0.62 : 1);
     skyMat.uniforms.uCalm.value = calm;
-    // from the third chapter on: about is blue, features green, projects lilac, blending as you move
+    // from the third chapter on: about is blue, features green, projects lilac, the timeline warm, blending as you move
     const fl = Math.min(FLOODS.length - 1, Math.max(0, p - 2));
     const fi = Math.min(FLOODS.length - 2, Math.floor(fl));
     floodNow.copy(FLOODS[fi]).lerp(FLOODS[fi + 1], smooth(0, 1, fl - fi));
@@ -894,7 +1079,8 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
     skyMat.uniforms.uFloodOn.value = floodOn;
     skyMat.uniforms.uFloodAt.value.set(floodAt.x * 0.5 * camera.aspect, floodAt.y * 0.5);
     flood.color.setRGB(floodNow.x, floodNow.y, floodNow.z, THREE.SRGBColorSpace);
-    flood.intensity = floodOn * 9;
+    // with the lid shut the lamp would rake straight across it and wash the mark out, so it is turned down
+    flood.intensity = floodOn * 9 * (1 - 0.8 * e);
     grade.uniforms.uMood.value = 1 - calm;
     grade.uniforms.uTime.value = still ? 0 : t;
     skyMat.uniforms.uTime.value = still ? 0 : t;
