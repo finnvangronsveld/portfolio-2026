@@ -21,8 +21,10 @@ const MODEL = {
   width: 2,
   /** underside of the base */
   bottom: -0.726,
+  /** the base ends at y = -0.668 and the lid starts at y = -0.599; anything above this line is lid */
+  lidFrom: -0.63,
   /** hinge line (y, z) */
-  hinge: [-0.662, -0.719] as const,
+  hinge: [-0.634, -0.7185] as const,
   /** z of the lid's outer and inner face while it stands upright */
   lidBack: -0.727,
   lidFront: -0.7096,
@@ -449,14 +451,14 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
       const pos = geo.attributes.position;
       const index = geo.index;
       if (!index) throw new Error("laptop model: expected indexed geometry");
-      // every triangle that reaches above the base belongs to the lid
+      // every triangle that lies wholly above the top of the base belongs to the lid
       const lid: number[] = [];
       const base: number[] = [];
       for (let t = 0; t < index.count; t += 3) {
         const a = index.getX(t);
         const b = index.getX(t + 1);
         const c = index.getX(t + 2);
-        (Math.max(pos.getY(a), pos.getY(b), pos.getY(c)) > 0 ? lid : base).push(a, b, c);
+        (Math.min(pos.getY(a), pos.getY(b), pos.getY(c)) > MODEL.lidFrom ? lid : base).push(a, b, c);
       }
       for (const [tris, parent] of [[lid, lidParts], [base, holder]] as const) {
         if (!tris.length) continue;
