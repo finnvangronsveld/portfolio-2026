@@ -327,7 +327,7 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
   titleTex.anisotropy = 8;
   const titleMat = new THREE.MeshBasicMaterial({ map: titleTex, transparent: true, opacity: 0, depthWrite: false });
   const backTitle = new THREE.Mesh(new THREE.PlaneGeometry(4, 1), titleMat);
-  backTitle.position.set(0, 2.52, -2.4);
+  backTitle.position.set(0, 2.68, -2.4);
   scene.add(backTitle);
   const drawTitle = () => {
     const x = titleCanvas.getContext("2d")!;
@@ -569,7 +569,7 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
     // the look per chapter: moody against the light on the landing, softer and more out of focus behind the text
     const calm = smooth(0.2, 0.9, p);
     titleMat.opacity = smooth(0.6, 1, p) * (1 - smooth(1, 1.35, p));
-    backTitle.position.y = 2.52 + (1 - smooth(0.55, 1, p)) * 0.25;
+    backTitle.position.y = 2.68 + (1 - smooth(0.55, 1, p)) * 0.25;
     backTitle.scale.setScalar(portrait ? 0.62 : 1);
     skyMat.uniforms.uCalm.value = calm;
     // from the third chapter on: about is blue, features green, projects lilac, blending as you move
