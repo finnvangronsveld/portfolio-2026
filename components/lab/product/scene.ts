@@ -413,10 +413,9 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
       tex.repeat.x = -1;
       tex.offset.x = 1;
     }
+    // in this file the panel is modelled facing into the lid, so it has to be drawn from both sides to be seen
     screenMat.side = THREE.DoubleSide;
     panel.material = screenMat;
-    // the panel sits a hair behind the lid's inner skin in this file; bring it just in front
-    panel.position.y -= 0.0275;
 
     // the mark on the outside of the lid, upright when you stand behind the open laptop; the lid node is
     // stretched unevenly, so the mark is squeezed back by the same amounts
@@ -532,8 +531,9 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
     const showcase: Shot = { az: 0, el: 0.08, r: Math.max(9.4, reach * 0.98), x: 0, y: portrait ? 1.75 : 1.85 };
     const d = glide(3, 4, p);
     const shot = blend(blend(blend(blend(landing, front, a), aside, b), detail, c), showcase, d);
-    const az = shot.az + state.px * 0.05 + Math.sin(t * 0.22) * 0.008 * idle;
-    const el = Math.min(1.55, shot.el - state.py * 0.035 + Math.sin(t * 0.31) * 0.006 * idle);
+    // the camera holds still; only the laptop answers the pointer (see below), so words in the scene stay put
+    const az = shot.az;
+    const el = Math.min(1.55, shot.el);
     target.set(shot.x * Math.cos(az), shot.y, -shot.x * Math.sin(az));
     orbit.set(target.x + Math.sin(az) * Math.cos(el) * shot.r, target.y + Math.sin(el) * shot.r, target.z + Math.cos(az) * Math.cos(el) * shot.r);
     const free = glide(0.08, 1, intro);
@@ -553,7 +553,7 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
     // on the landing it hangs in the air at a slant, like something caught mid-turn; it levels out as the story moves on
     const slant = 1 - a;
     laptop.position.y = Math.sin(t * 0.6) * 0.045 * idle;
-    laptop.rotation.set(Math.sin(t * 0.43) * 0.012 * idle - 0.1 * slant, 0.3 * slant, Math.sin(t * 0.37) * 0.01 * idle + 0.13 * slant);
+    laptop.rotation.set(Math.sin(t * 0.43) * 0.012 * idle - 0.1 * slant + state.py * 0.06, 0.3 * slant + state.px * 0.11 + Math.sin(t * 0.22) * 0.012 * idle, Math.sin(t * 0.37) * 0.01 * idle + 0.13 * slant);
 
     const lit = smooth(0.7, 0.98, p);
     // projects: the screen swaps from the mark to the current project, dipping to black in between
