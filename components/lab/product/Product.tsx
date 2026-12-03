@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import type React from "react";
 import gsap from "gsap";
 import { Observer } from "gsap/Observer";
 import { createProductScene, PROJECT_COUNT } from "./scene";
@@ -63,6 +64,15 @@ function KindIcon({ kind }: { kind: Kind }) {
   );
 }
 
+/** The five parts of the mark as outlines, so a line can be drawn along each. */
+const MARK_PATHS = [
+  "M999.41 999.68h8000.54v1493.69H999.41z",
+  "M999.41 999.68h1498.58v7995.66H999.41z",
+  "M3493.78 3496.5h5506.17v1501.02H3493.78z",
+  "M3493.78 5993.31h1506.72v3002.03H3493.78z",
+  "M7506.25 5993.31a1501.02 1501.02 0 110 3002.04a1501.02 1501.02 0 110-3002.04z",
+];
+
 function Mark() {
   return (
     <svg className={s.mark} viewBox="999 999 8002 8002" role="img" aria-label="Finn Vangronsveld">
@@ -92,7 +102,7 @@ export default function Product() {
     const onMove = (e: PointerEvent) => scene.setPointer((e.clientX / window.innerWidth) * 2 - 1, (e.clientY / window.innerHeight) * 2 - 1);
     if (fine && !reduced) window.addEventListener("pointermove", onMove);
 
-    const CHAPTERS = ["landing", "meet", "about", "features", "projects", "timeline"];
+    const CHAPTERS = ["landing", "meet", "about", "features", "projects", "timeline", "end"];
     let onKey: ((e: KeyboardEvent) => void) | undefined;
     let unwatch: (() => void) | undefined;
 
@@ -122,13 +132,16 @@ export default function Product() {
 
       const inkAt = gsap.utils.interpolate("#fbf6ec", "#17171a");
       const story = { p: 0 };
-      const apply = () => {
-        scene.setProgress(story.p);
-        // the landscape gives way to a pale room, and the words turn from cream to ink with it
-        const light = gsap.utils.clamp(0, 1, (story.p - 0.2) / 0.7);
+      // the landscape gives way to a pale room, and the words turn from cream to ink with it
+      const lightAt = (p: number) => gsap.utils.clamp(0, 1, (p - 0.2) / 0.7);
+      const look = (light: number, p: number) => {
         el.style.setProperty("--light", String(light));
         el.style.setProperty("--ink", inkAt(light));
-        el.style.setProperty("--progress", String(story.p / (CHAPTERS.length - 1)));
+        el.style.setProperty("--progress", String(p / (CHAPTERS.length - 1)));
+      };
+      const apply = () => {
+        scene.setProgress(story.p);
+        look(lightAt(story.p), story.p);
       };
       apply();
 
@@ -146,7 +159,7 @@ export default function Product() {
         q("[data-go]").forEach((b, i) => b.toggleAttribute("data-active", i === next));
         q("[data-chapter]").forEach((c, i) => c.toggleAttribute("data-current", i === next));
         el.toggleAttribute("data-past", next !== 0);
-        el.toggleAttribute("data-end", next === CHAPTERS.length - 1);
+        el.toggleAttribute("data-end", next >= CHAPTERS.length - 2);
         const counter = q("[data-counter]")[0];
         if (counter) counter.textContent = `0${next + 1}`;
       };
@@ -163,21 +176,35 @@ export default function Product() {
         gsap.to(story, { p: index, duration: travel, ease: "power1.inOut", onUpdate: apply, onComplete: () => { busy = false; } });
         show(index, travel * 0.5);
       };
-      // the navigation does not replay the journey: a quick blink and you are there
-      const jumpTo = (target: number) => {
-        if (skipIntro) return skipIntro();
-        if (busy || target === index) return;
-        if (reduced) return goTo(target);
+      // The navigation does not replay the journey: the laptop travels straight from where it is to the
+      // chapter you picked, as if that chapter were simply the next one. `spin` is the restart from the end:
+      // a full turn too many, with all the lights flying past.
+      const fly = (target: number, spin = false) => {
         busy = true;
         hide(index);
         chrome(target);
         index = target;
-        const cut = q("[data-cut]");
-        gsap.set(cut, { backgroundColor: target === 0 ? "#2a221b" : "#f3f0ea" });
-        gsap.timeline({ onComplete: () => { busy = false; } })
-          .to(cut, { opacity: 1, duration: 0.22, ease: "sine.in" })
-          .call(() => { gsap.killTweensOf(story); story.p = index; apply(); show(index, 0.12); })
-          .to(cut, { opacity: 0, duration: 0.45, ease: "sine.out" }, "+=0.04");
+        const from = story.p;
+        const m = { t: 0 };
+        const travel = spin ? 4.4 : 1.7;
+        gsap.killTweensOf(story);
+        gsap.to(m, {
+          t: 1,
+          duration: travel,
+          ease: spin ? "power2.inOut" : "power1.inOut",
+          onUpdate: () => {
+            scene.setBlend(from, target, m.t, spin);
+            look(gsap.utils.interpolate(lightAt(from), lightAt(target), m.t), gsap.utils.interpolate(from, target, m.t));
+          },
+          onComplete: () => { story.p = target; apply(); busy = false; },
+        });
+        show(index, travel * (spin ? 0.72 : 0.5));
+      };
+      const jumpTo = (target: number) => {
+        if (skipIntro) return skipIntro();
+        if (busy || target === index) return;
+        if (reduced || Math.abs(target - index) === 1) return goTo(target);
+        fly(target);
       };
       const flipTo = (next: number) => {
         project = next;
@@ -212,6 +239,15 @@ export default function Product() {
         gsap.to(tlTrack, { y, duration: instant || reduced ? 0 : 0.55, ease: "power3.out", overwrite: true });
       };
       placeMoment(0, true);
+      q("[data-restart]")[0]?.addEventListener("click", () => {
+        if (busy || CHAPTERS[index] !== "end") return;
+        project = 0;
+        scene.setProject(0);
+        q("[data-project-n]").forEach((n) => (n.textContent = "01"));
+        placeMoment(0, true);
+        if (reduced) goTo(0);
+        else fly(0, true);
+      });
       tlItems.forEach((item, n) => item.addEventListener("click", () => placeMoment(n)));
       const step = (dir: number) => {
         if (skipIntro) return skipIntro();
@@ -288,7 +324,40 @@ export default function Product() {
         const play = gsap.timeline({ paused: true, onComplete: () => { busy = false; skipIntro = undefined; } });
         skipIntro = () => play.timeScale(7);
         const opened = performance.now();
-        scene.ready.then(() => gsap.delayedCall(Math.max(0, 1.7 - (performance.now() - opened) / 1000), () => play.play()), (e) => console.error(e));
+        // The laser: one beam from above the screen engraves the outline of the mark, part by part at a
+        // steady speed; where it has been, a fine line stays. Then the ink burns in.
+        const etch = q("[data-etch]") as unknown as SVGPathElement[];
+        const lens = etch.map((path) => path.getTotalLength());
+        etch.forEach((path, i) => { path.style.strokeDasharray = String(lens[i]); path.style.strokeDashoffset = String(lens[i]); });
+        const laser = q("[data-laser]")[0];
+        const rays = laser.querySelectorAll("line");
+        const dots = laser.querySelectorAll("circle");
+        const drawn = { d: 0 };
+        gsap.timeline({ delay: 0.25 })
+          .set(laser, { opacity: 1 })
+          .to(drawn, {
+            d: lens.reduce((sum, n) => sum + n, 0),
+            duration: 1.8,
+            ease: "power1.inOut",
+            onUpdate: () => {
+              let rest = drawn.d;
+              etch.forEach((path, i) => {
+                const done = gsap.utils.clamp(0, lens[i], rest);
+                path.style.strokeDashoffset = String(lens[i] - done);
+                if (rest >= 0 && rest <= lens[i]) {
+                  const at = path.getPointAtLength(done);
+                  rays.forEach((ray) => { ray.setAttribute("x2", String(at.x)); ray.setAttribute("y2", String(at.y)); });
+                  dots.forEach((dot) => { dot.setAttribute("cx", String(at.x)); dot.setAttribute("cy", String(at.y)); });
+                }
+                rest -= lens[i];
+              });
+              // a laser never burns perfectly evenly
+              gsap.set(laser, { opacity: 0.82 + Math.random() * 0.18 });
+            },
+          })
+          .to(laser, { opacity: 0, duration: 0.18 })
+          .call(() => q("[data-veil] svg")[0].setAttribute("data-burn", ""), [], "<");
+        scene.ready.then(() => gsap.delayedCall(Math.max(0, 3.05 - (performance.now() - opened) / 1000), () => play.play()), (e) => console.error(e));
         play
           .to(q("[data-veil]"), { opacity: 0, duration: 0.7, ease: "sine.inOut" }, 0)
           .to(intro, { v: 1, duration: 5.6, ease: "sine.inOut", onUpdate: () => scene.setIntro(intro.v) }, 0.25)
@@ -332,28 +401,24 @@ export default function Product() {
           <canvas ref={canvas} className={s.canvas} aria-hidden="true" />
           <div className={s.scrim} aria-hidden="true" />
           <div className={s.veil} data-veil aria-hidden="true">
+            {/* a laser draws the outline of each part of the mark, then the ink burns in behind it */}
             <svg className={s.introMark} viewBox="999 999 8002 8002">
-              <defs>
-                <clipPath id="product-mark-clip">
-                  <rect x="999.41" y="999.68" width="1498.58" height="7995.66" />
-                  <rect x="999.41" y="999.68" width="8000.54" height="1493.69" />
-                  <rect x="3493.78" y="5993.31" width="1506.72" height="3002.03" />
-                  <rect x="3493.78" y="3496.5" width="5506.17" height="1501.02" />
-                  <circle cx="7506.25" cy="7494.33" r="1501.02" />
-                </clipPath>
-                <linearGradient id="product-shine">
-                  <stop offset="0" stopColor="#fff" stopOpacity="0" />
-                  <stop offset="0.5" stopColor="#fff" stopOpacity="0.95" />
-                  <stop offset="1" stopColor="#fff" stopOpacity="0" />
-                </linearGradient>
-              </defs>
-              <g clipPath="url(#product-mark-clip)">
-                <rect className={s.introInk} x="999" y="999" width="8002" height="8002" />
-                <rect className={s.introShine} x="-4200" y="-2000" width="3400" height="14000" fill="url(#product-shine)" />
+              <g className={s.introInk}>
+                {MARK_PATHS.map((d) => (
+                  <path key={d} d={d} />
+                ))}
+              </g>
+              {MARK_PATHS.map((d) => (
+                <path key={d} className={s.etch} d={d} data-etch />
+              ))}
+              <g className={s.laser} data-laser>
+                <line className={s.rayGlow} x1="5000" y1="-14000" x2="5000" y2="5000" />
+                <line className={s.rayCore} x1="5000" y1="-14000" x2="5000" y2="5000" />
+                <circle className={s.hotGlow} r="330" cx="5000" cy="5000" />
+                <circle className={s.hot} r="120" cx="5000" cy="5000" />
               </g>
             </svg>
           </div>
-          <div className={s.cut} data-cut aria-hidden="true" />
 
           <section className={s.chapter} data-chapter="landing">
             <h1 className={s.title}>
@@ -492,6 +557,23 @@ export default function Product() {
             </div>
           </section>
 
+          <section className={`${s.chapter} ${s.end}`} data-chapter="end">
+            <h2 className={s.endTitle}>
+              <Words text="The end." accent="end." />
+            </h2>
+            <p className={s.endSub}>
+              <Words text="Or the start of something." />
+            </p>
+            <p className={s.endAction} data-fade>
+              <button type="button" className={s.visit} data-restart>
+                Start
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M20 12a8 8 0 11-2.6-5.9M20 4v5h-5" />
+                </svg>
+              </button>
+            </p>
+          </section>
+
           <nav className={s.nav} data-nav aria-label="Chapters">
             {["Home", "Meet", "About", "Features", "Projects", "Timeline"].map((label) => (
               <button key={label} type="button" data-go>
@@ -509,7 +591,7 @@ export default function Product() {
           <p className={s.counter} data-ui aria-hidden="true">
             <span data-counter>01</span>
             <i />
-            <span>06</span>
+            <span>07</span>
           </p>
 
           <details className={s.credit}>

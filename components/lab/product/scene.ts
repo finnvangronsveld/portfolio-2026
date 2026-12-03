@@ -254,7 +254,7 @@ function screenTexture() {
 
 /** Finn's own photos, shown in the Photos app on the laptop. Files live in /lab/product/photos. */
 export const PHOTOS = [
-  "saf-219", "saf-230", "saf-236", "saf-242", "saf-246", "saf-267", "saf-281", "saf-296", "saf-301", "saf-319", "saf-321", "saf-323", "saf-346", "saf-360", "saf-389", "saf-402", "saf-403", "saf-407", "saf-409", "saf-411", "saf-413", "saf-415", "saf-431", "saf-433", "saf-434", "saf-437", "saf-439", "saf-446", "saf-447", "saf-448", "saf-455", "saf-461", "saf-488", "saf-501", "saf-506", "saf-509", "saf-513", "saf-522", "saf-525", "saf-542", "saf-548", "saf-549", "saf-552", "saf-555", "saf-557", "saf-559", "saf-560", "saf-568", "saf-571", "saf-575", "saf-581", "saf-584", "saf-586", "saf-591", "saf-598",
+  "saf-555", "saf-559", "saf-446", "saf-321", "saf-548", "saf-402", "saf-411", "saf-447", "saf-301", "saf-433", "saf-346", "saf-360", "saf-525", "saf-509", "saf-431", "saf-323", "saf-448", "saf-568", "saf-557", "saf-267", "saf-506", "saf-542", "saf-415", "saf-403", "saf-501", "saf-407", "saf-584", "saf-581", "saf-242", "saf-439", "saf-455", "saf-246", "saf-549", "saf-571", "saf-219", "saf-409", "saf-522", "saf-296", "saf-488", "saf-461", "saf-281", "saf-598", "saf-319", "saf-413", "saf-513", "saf-575", "saf-437", "saf-586", "saf-434", "saf-552", "saf-560", "saf-591", "saf-389", "saf-236", "saf-230",
 ];
 type Desk = { open: boolean; index: number; count: number; photo: HTMLImageElement | null };
 /** Clickable spots on the desktop itself (the app icon, and the buttons of its window), as screen fractions. */
@@ -647,6 +647,8 @@ type Shot = { az: number; el: number; r: number; x: number; y: number };
 export type ProductScene = {
   /** 0 = landing (seen from behind), 1 = square in front of the open laptop, 2 = laptop to the side (about), 3 = close on the keys (features), 4 = square on again for the projects. */
   setProgress(p: number): void;
+  /** Straight from one chapter to another: t runs 0..1. `spin` adds a full turn and a sweep of every light. */
+  setBlend(from: number, to: number, t: number, spin?: boolean): void;
   /** 0 → 1 once on load: from a close-up of the mark on the lid, the camera pulls back and sinks to the landing shot. */
   setIntro(v: number): void;
   /** Which project is on the laptop screen in the projects chapter (0-based). */
@@ -719,7 +721,7 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
   flood.shadow.normalBias = 0.03;
   flood.shadow.radius = 4;
   scene.add(flood, flood.target);
-  const FLOODS = [new THREE.Vector3(0.55, 0.72, 0.96), new THREE.Vector3(0.6, 0.9, 0.62), new THREE.Vector3(0.78, 0.65, 0.98), new THREE.Vector3(0.99, 0.76, 0.56)];
+  const FLOODS = [new THREE.Vector3(0.55, 0.72, 0.96), new THREE.Vector3(0.6, 0.9, 0.62), new THREE.Vector3(0.78, 0.65, 0.98), new THREE.Vector3(0.99, 0.76, 0.56), new THREE.Vector3(0.6, 0.82, 0.9)];
   const floodNow = new THREE.Vector3();
   const floodAt = new THREE.Vector3();
 
@@ -882,7 +884,7 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
   });
 
   const still = opts.reducedMotion;
-  const state = { p: 0, intro: still ? 1 : 0, px: 0, py: 0, tx: 0, ty: 0, slide: 0, slideTo: 0 };
+  const state = { p: 0, q: 0, mix: 0, spin: false, intro: still ? 1 : 0, px: 0, py: 0, tx: 0, ty: 0, slide: 0, slideTo: 0 };
   let portrait = false;
   let lastW = 0;
   let lastH = 0;
@@ -989,6 +991,61 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
   canvas.addEventListener("pointerleave", onLeave);
   canvas.addEventListener("click", onClick);
 
+  type Frame = Record<string, number>;
+  const tint = new THREE.Vector3();
+  /** Every number the story sets at position p (0 landing … 6 the end). */
+  function frameAt(p: number): Frame {
+    const a = glide(0, 1, p);
+    const b = glide(1, 2, p);
+    const c = glide(2, 3, p);
+    const d = glide(3, 4, p);
+    const e = glide(4, 5, p);
+    const z = glide(5, 6, p);
+    const landing: Shot = { az: Math.PI + 0.3, el: 0.07, r: Math.max(12.5, reach * 1.15), x: 0, y: portrait ? 1.3 : 1.25 };
+    // square on, dead centre, close enough that the lid reaches up into the title
+    const front: Shot = { az: 0, el: 0.07, r: Math.max(8.8, reach * 0.94), x: 0, y: portrait ? 1.0 : 0.7 };
+    // a slow walk round to the laptop's side, in closer, with the sun passing behind it on the way
+    const aside: Shot = portrait ? { az: 0.95, el: 0.1, r: reach * 1.05, x: 0, y: -0.75 } : { az: 1.02, el: 0.09, r: 10.8, x: -1.75, y: 1.05 };
+    // features: in close, looking down across the keys, with the laptop to the left of the words
+    const detail: Shot = portrait ? { az: -0.45, el: 0.62, r: reach * 0.8, x: 0, y: -2.05 } : { az: -0.6, el: 0.58, r: 6.4, x: 1.8, y: 0.2 };
+    const showcase: Shot = { az: 0, el: 0.08, r: Math.max(9.4, reach * 0.98), x: 0, y: portrait ? 1.75 : 1.85 };
+    // timeline: the lid is shut again, seen from behind and above so the mark is back, the laptop off to the left
+    const closed: Shot = portrait ? { az: Math.PI + 0.35, el: 0.6, r: reach * 1.05, x: 0, y: -2.5 } : { az: Math.PI + 0.5, el: 0.5, r: 10.2, x: 2.0, y: 0.1 };
+    // the end: shut, flat and square in the middle, as if it lies on the table in front of you
+    const rest: Shot = portrait ? { az: Math.PI, el: 1.0, r: reach * 1.2, x: 0, y: 0.1 } : { az: Math.PI, el: 1.02, r: 9.4, x: 0, y: 0.05 };
+    const shot = blend(blend(blend(blend(blend(blend(landing, front, a), aside, b), detail, c), showcase, d), closed, e), rest, z);
+    const lit = smooth(0.7, 0.98, p);
+    const swap = 1 - smooth(0, 0.14, Math.abs(p - 3.45));
+    const fl = Math.min(FLOODS.length - 1, Math.max(0, p - 2));
+    const fi = Math.min(FLOODS.length - 2, Math.floor(fl));
+    // from the third chapter on: about is blue, features green, projects lilac, the timeline warm, the end cool
+    tint.copy(FLOODS[fi]).lerp(FLOODS[fi + 1], smooth(0, 1, fl - fi));
+    return {
+      ...shot,
+      lid: mix(mix(97, 106, a), 0, glide(4.05, 4.8, p)),
+      // (for the closed laptop the sun swings on round to the far side again, so the lid is not staring into it)
+      sunAz: mix(mix(mix(SUN_AZIMUTH, Math.PI + 0.62, a), Math.PI + (portrait ? 0.5 : 0.6), b), Math.PI * 2 + SUN_AZIMUTH, e),
+      slant: 1 - a,
+      rest: z,
+      d,
+      proj: p > 3.45 ? 1 : 0,
+      emis: lit * mix(0.72, 0.95, d) * (1 - swap) * (1 - smooth(4.2, 4.7, p)),
+      mMetal: mix(0.6, 0.05, e),
+      mRough: mix(0.32, 0.85, e),
+      mEnv: mix(1, 0.25, e),
+      hang: d * (1 - smooth(4, 4.35, p)),
+      calm: smooth(0.2, 0.9, p),
+      titleO: smooth(0.6, 1, p) * (1 - smooth(1, 1.35, p)),
+      titleY: 2.42 + (1 - smooth(0.55, 1, p)) * 0.25,
+      fr: tint.x,
+      fg: tint.y,
+      fb: tint.z,
+      floodOn: smooth(1.35, 2, p),
+      floodDim: 1 - 0.8 * e,
+      expo: mix(1.2, 1.1, a),
+    };
+  }
+
   let raf = 0;
   const t0 = performance.now();
   function tick(now: number) {
@@ -1000,41 +1057,53 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
     }
     const t = (now - t0) / 1000;
     const idle = still ? 0 : 1;
-    const { p, intro } = state;
+    const { intro } = state;
     state.px += (state.tx - state.px) * 0.05;
     state.py += (state.ty - state.py) * 0.05;
 
+    // Everything the story decides lives in one "frame" of plain numbers per position. Scrolling reads the
+    // frame at p; a jump from the navigation blends straight from one chapter's frame to another's, so the
+    // laptop travels directly there instead of replaying every chapter in between.
+    let f = frameAt(state.p);
+    if (state.mix > 0) {
+      const g = frameAt(state.q);
+      const m = state.mix;
+      const out: Frame = { ...f };
+      for (const key in f) out[key] = mix(f[key], g[key], m);
+      out.proj = m < 0.5 ? f.proj : g.proj;
+      // the screen dips to black while it changes what it shows
+      if (f.proj !== g.proj) out.emis *= Math.abs(2 * m - 1);
+      if (state.spin) {
+        // the restart: one full turn too many, with every chapter's light flying past on the way
+        out.az += Math.PI * 2 * m;
+        const pass = Math.sin(Math.PI * m);
+        const at = (m * FLOODS.length * 2) % FLOODS.length;
+        const c0 = FLOODS[Math.floor(at) % FLOODS.length];
+        const c1 = FLOODS[(Math.floor(at) + 1) % FLOODS.length];
+        floodNow.copy(c0).lerp(c1, at - Math.floor(at));
+        out.fr = floodNow.x;
+        out.fg = floodNow.y;
+        out.fb = floodNow.z;
+        out.floodOn = Math.max(out.floodOn, pass);
+        out.calm = Math.max(out.calm, pass * 0.92);
+      }
+      f = out;
+    }
+
     // Intro: the lid lifts from closed to upright while the camera, which starts square above the mark,
     // lets go of it and sinks behind the laptop. From there the scroll walks the camera round to the front.
-    const a = glide(0, 1, p);
-    const b = glide(1, 2, p);
-    const e = glide(4, 5, p);
-    const lidOpen = mix(mix(mix(0, 97, glide(0.2, 0.95, intro)), 106, a), 0, glide(4.05, 4.8, p));
-    setLid(lidOpen);
+    setLid(f.lid * glide(0.2, 0.95, intro));
     laptop.updateMatrixWorld(true);
     mark.getWorldPosition(markPos);
     mark.getWorldQuaternion(markQ);
     markOut.set(0, 0, 1).applyQuaternion(markQ);
     markUp.set(0, 1, 0).applyQuaternion(markQ);
 
-    const landing: Shot = { az: Math.PI + 0.3, el: 0.07, r: Math.max(12.5, reach * 1.15), x: 0, y: portrait ? 1.3 : 1.25 };
-    // square on, dead centre, close enough that the lid reaches up into the title
-    const front: Shot = { az: 0, el: 0.07, r: Math.max(8.8, reach * 0.94), x: 0, y: portrait ? 1.0 : 0.7 };
-    // a slow walk round to the laptop's side, in closer, with the sun passing behind it on the way
-    const aside: Shot = portrait ? { az: 0.95, el: 0.1, r: reach * 1.05, x: 0, y: -0.75 } : { az: 1.02, el: 0.09, r: 10.8, x: -1.75, y: 1.05 };
-    // features: in close, looking down across the keys, with the laptop to the left of the words
-    const detail: Shot = portrait ? { az: -0.45, el: 0.62, r: reach * 0.8, x: 0, y: -2.05 } : { az: -0.6, el: 0.58, r: 6.4, x: 1.8, y: 0.2 };
-    const c = glide(2, 3, p);
-    const showcase: Shot = { az: 0, el: 0.08, r: Math.max(9.4, reach * 0.98), x: 0, y: portrait ? 1.75 : 1.85 };
-    const d = glide(3, 4, p);
-    // timeline: the lid is shut again, seen from behind and above so the mark is back, the laptop off to the left
-    const closed: Shot = portrait ? { az: Math.PI + 0.35, el: 0.6, r: reach * 1.05, x: 0, y: -2.5 } : { az: Math.PI + 0.5, el: 0.5, r: 10.2, x: 2.0, y: 0.1 };
-    const shot = blend(blend(blend(blend(blend(landing, front, a), aside, b), detail, c), showcase, d), closed, e);
     // the camera holds still; only the laptop answers the pointer (see below), so words in the scene stay put
-    const az = shot.az;
-    const el = Math.min(1.55, shot.el);
-    target.set(shot.x * Math.cos(az), shot.y, -shot.x * Math.sin(az));
-    orbit.set(target.x + Math.sin(az) * Math.cos(el) * shot.r, target.y + Math.sin(el) * shot.r, target.z + Math.cos(az) * Math.cos(el) * shot.r);
+    const az = f.az;
+    const el = Math.min(1.55, f.el);
+    target.set(f.x * Math.cos(az), f.y, -f.x * Math.sin(az));
+    orbit.set(target.x + Math.sin(az) * Math.cos(el) * f.r, target.y + Math.sin(el) * f.r, target.z + Math.cos(az) * Math.cos(el) * f.r);
     const free = glide(0.08, 1, intro);
     camera.position.copy(markPos).addScaledVector(markOut, macro).lerp(orbit, free);
     camera.up.copy(markUp).lerp(worldUp, glide(0.05, 0.75, intro)).normalize();
@@ -1043,23 +1112,22 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
 
     // The sky turns with the story, so the low sun always sits behind the laptop, off to one side:
     // you look into the light in every chapter, and the shadow swings round as you scroll.
-    // (for the closed laptop it swings on round to the far side again, so the lid is not staring into it)
-    const sunAz = mix(mix(mix(SUN_AZIMUTH, Math.PI + 0.62, a), Math.PI + (portrait ? 0.5 : 0.6), b), Math.PI * 2 + SUN_AZIMUTH, e);
+    const sunAz = f.sunAz;
     scene.environmentRotation.y = sunAz - skyAz;
     sun.position.set(Math.sin(sunAz) * Math.cos(sunEl), Math.sin(sunEl), Math.cos(sunAz) * Math.cos(sunEl)).multiplyScalar(18);
     fill.position.set(-Math.sin(sunAz) * 8, 4, -Math.cos(sunAz) * 8);
 
     // it floats: a slow breath up and down and a hint of roll
     // on the landing it hangs in the air at a slant, like something caught mid-turn; it levels out as the story moves on
-    const slant = 1 - a;
-    laptop.position.y = Math.sin(t * 0.6) * 0.045 * idle;
-    laptop.rotation.set(Math.sin(t * 0.43) * 0.012 * idle - 0.1 * slant + state.py * 0.06, 0.3 * slant + state.px * 0.11 + Math.sin(t * 0.22) * 0.012 * idle, Math.sin(t * 0.37) * 0.01 * idle + 0.13 * slant);
+    const slant = f.slant;
+    const calmDown = 1 - f.rest * 0.85;
+    laptop.position.y = Math.sin(t * 0.6) * 0.045 * idle * calmDown;
+    laptop.rotation.set(Math.sin(t * 0.43) * 0.012 * idle * calmDown - 0.1 * slant + state.py * 0.06, 0.3 * slant + state.px * 0.11 + Math.sin(t * 0.22) * 0.012 * idle * calmDown, Math.sin(t * 0.37) * 0.01 * idle * calmDown + 0.13 * slant);
 
-    const lit = smooth(0.7, 0.98, p);
     // projects: the screen swaps from the mark to the current project, dipping to black in between
     state.slide += (state.slideTo - state.slide) * 0.075;
     const current = Math.min(PROJECT_COUNT - 1, Math.max(0, Math.round(state.slide)));
-    const onScreen = p > 3.45 ? projects[current].sharp : screenMap;
+    const onScreen = f.proj > 0.5 ? projects[current].sharp : screenMap;
     if (screenMat) {
       if (screenMat.emissiveMap !== onScreen) screenMat.emissiveMap = onScreen;
       // ease each shortcut towards hovered or not, and repaint the bar only while something is moving
@@ -1074,15 +1142,14 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
         repaintTaskbar(onScreen, hover);
         painted = onScreen;
       }
-      const swap = 1 - smooth(0, 0.14, Math.abs(p - 3.45));
-      const between = mix(1, smooth(0, 0.35, Math.abs(Math.cos(Math.PI * state.slide))), d);
-      screenMat.emissiveIntensity = lit * mix(0.72, 0.95, d) * (1 - swap) * between * (1 - smooth(4.2, 4.7, p));
+      const between = mix(1, smooth(0, 0.35, Math.abs(Math.cos(Math.PI * state.slide))), f.d);
+      screenMat.emissiveIntensity = f.emis * between;
     }
     // on the closed lid the mark is seen at a shallow angle against a bright room: matte keeps it dark and readable
-    markMat.metalness = mix(0.6, 0.05, e);
-    markMat.roughness = mix(0.32, 0.85, e);
-    markMat.envMapIntensity = mix(1, 0.25, e);
-    const hang = d * (1 - smooth(4, 4.35, p));
+    markMat.metalness = f.mMetal;
+    markMat.roughness = f.mRough;
+    markMat.envMapIntensity = f.mEnv;
+    const hang = f.hang;
     gallery.visible = hang > 0.01;
     cards.forEach((card, i) => {
       const off = i - state.slide;
@@ -1094,23 +1161,20 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
     });
 
     // the look per chapter: moody against the light on the landing, softer and more out of focus behind the text
-    const calm = smooth(0.2, 0.9, p);
-    titleMat.opacity = smooth(0.6, 1, p) * (1 - smooth(1, 1.35, p));
-    backTitle.position.y = 2.42 + (1 - smooth(0.55, 1, p)) * 0.25;
+    const calm = f.calm;
+    titleMat.opacity = f.titleO;
+    backTitle.position.y = f.titleY;
     backTitle.scale.setScalar(portrait ? 0.62 : 1);
     skyMat.uniforms.uCalm.value = calm;
-    // from the third chapter on: about is blue, features green, projects lilac, the timeline warm, blending as you move
-    const fl = Math.min(FLOODS.length - 1, Math.max(0, p - 2));
-    const fi = Math.min(FLOODS.length - 2, Math.floor(fl));
-    floodNow.copy(FLOODS[fi]).lerp(FLOODS[fi + 1], smooth(0, 1, fl - fi));
-    const floodOn = smooth(1.35, 2, p);
+    floodNow.set(f.fr, f.fg, f.fb);
+    const floodOn = f.floodOn;
     floodAt.set(0, 1.1, 0).applyMatrix4(laptop.matrixWorld).project(camera);
     skyMat.uniforms.uFlood.value.copy(floodNow);
     skyMat.uniforms.uFloodOn.value = floodOn;
     skyMat.uniforms.uFloodAt.value.set(floodAt.x * 0.5 * camera.aspect, floodAt.y * 0.5);
     flood.color.setRGB(floodNow.x, floodNow.y, floodNow.z, THREE.SRGBColorSpace);
     // with the lid shut the lamp would rake straight across it and wash the mark out, so it is turned down
-    flood.intensity = floodOn * 9 * (1 - 0.8 * e);
+    flood.intensity = floodOn * 9 * f.floodDim;
     grade.uniforms.uMood.value = 1 - calm;
     grade.uniforms.uTime.value = still ? 0 : t;
     skyMat.uniforms.uTime.value = still ? 0 : t;
@@ -1120,7 +1184,7 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
     bloom.threshold = mix(2.2, 3.4, calm);
     dustMat.opacity = 0.6 * (1 - calm);
     sun.intensity = mix(4.2, 2.1, calm);
-    renderer.toneMappingExposure = mix(1.2, 1.1, a);
+    renderer.toneMappingExposure = f.expo;
     skyMat.uniforms.uGain.value = 1 / renderer.toneMappingExposure;
 
     const dt = Math.min(0.05, t - lastT);
@@ -1141,6 +1205,14 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
     ready,
     setProgress(p) {
       state.p = p;
+      state.mix = 0;
+      state.spin = false;
+    },
+    setBlend(from, to, t, spin = false) {
+      state.p = from;
+      state.q = to;
+      state.mix = t;
+      state.spin = spin;
     },
     setIntro(v) {
       state.intro = v;
