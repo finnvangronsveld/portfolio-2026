@@ -72,61 +72,134 @@ function roundRect(x: CanvasRenderingContext2D, px: number, py: number, w: numbe
   x.fill();
 }
 
-/** The laptop's own little operating system: a frosted taskbar with a start button, a row of apps and a tray. */
+/**
+ * The shortcuts in the laptop's taskbar. An entry without a url is drawn faded and cannot be clicked:
+ * it is waiting for Finn's own link. Nothing here is guessed except GitHub, which is where this repo lives.
+ */
+const SOCIALS: { id: "github" | "linkedin" | "instagram" | "mail"; url: string }[] = [
+  { id: "github", url: "https://github.com/finnvangronsveld" },
+  { id: "linkedin", url: "" },
+  { id: "instagram", url: "" },
+  { id: "mail", url: "" },
+];
+/** Where each clickable shortcut sits on the screen, as fractions of its width and height. */
+const SOCIAL_HITS: { url: string; x0: number; y0: number; x1: number; y1: number }[] = [];
+
+const GITHUB_PATH =
+  "M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12";
+const LINKEDIN_PATH =
+  "M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433c-1.144 0-2.063-.926-2.063-2.065 0-1.138.92-2.063 2.063-2.063 1.14 0 2.064.925 2.064 2.063 0 1.139-.925 2.065-2.064 2.065zm1.782 13.019H3.555V9h3.564v11.452z";
+
+/** One shortcut glyph, drawn in a 24-unit box whose top-left corner is at (px, py). */
+function drawGlyph(x: CanvasRenderingContext2D, id: string, px: number, py: number, size: number) {
+  x.save();
+  x.translate(px, py);
+  x.scale(size / 24, size / 24);
+  x.lineWidth = 2;
+  x.lineCap = x.lineJoin = "round";
+  if (id === "github") x.fill(new Path2D(GITHUB_PATH));
+  else if (id === "linkedin") x.fill(new Path2D(LINKEDIN_PATH));
+  else if (id === "instagram") {
+    x.beginPath();
+    x.roundRect(3, 3, 18, 18, 5);
+    x.stroke();
+    x.beginPath();
+    x.arc(12, 12, 4.2, 0, Math.PI * 2);
+    x.stroke();
+    x.beginPath();
+    x.arc(17.2, 6.8, 1.1, 0, Math.PI * 2);
+    x.fill();
+  } else {
+    x.beginPath();
+    x.roundRect(2.5, 5, 19, 14, 2.5);
+    x.stroke();
+    x.beginPath();
+    x.moveTo(3.5, 7);
+    x.lineTo(12, 13);
+    x.lineTo(20.5, 7);
+    x.stroke();
+  }
+  x.restore();
+}
+
+/**
+ * The laptop's own little operating system: a frosted bar across the bottom with a start button, the
+ * shortcuts in the middle and a tray on the right. Records where the clickable shortcuts ended up.
+ */
 function drawTaskbar(x: CanvasRenderingContext2D, w: number, h: number) {
-  const bh = 58;
-  const by = h - bh - 14;
-  const bw = 520;
-  const bx = (w - bw) / 2;
-  x.fillStyle = "rgba(255,255,255,0.13)";
-  roundRect(x, bx, by, bw, bh, 20);
-  x.fillStyle = "rgba(255,255,255,0.22)";
-  roundRect(x, bx, by, bw, 1.5, 1);
+  const k = w / 1280;
+  const bh = 64 * k;
+  const by = h - bh;
+  x.fillStyle = "rgba(18,21,30,0.72)";
+  x.fillRect(0, by, w, bh);
+  x.fillStyle = "rgba(255,255,255,0.14)";
+  x.fillRect(0, by, w, 1.5 * k);
+  const tile = 44 * k;
+  const gap = 12 * k;
+  const count = SOCIALS.length + 1;
+  let tx = (w - (count * tile + (count - 1) * gap)) / 2;
+  const ty = by + (bh - tile) / 2;
   // start button carries the mark
+  x.fillStyle = "rgba(255,255,255,0.1)";
+  roundRect(x, tx, ty, tile, tile, 11 * k);
   x.fillStyle = "#f3ece0";
-  drawMark(x, bx + 24, by + 17, 24);
-  // apps: plain rounded tiles in the brand colours, one of them "open"
-  const tiles = ["#70ae6e", "#6a89a7", "#e8dccb", "#3a4a86", "#c9a27a", "#8fa3b5", "#d9d4cb"];
-  tiles.forEach((color, i) => {
-    const tx = bx + 78 + i * 52;
-    x.fillStyle = color;
-    roundRect(x, tx, by + 13, 32, 32, 9);
-    if (i === 1 || i === 4) {
-      x.fillStyle = "rgba(255,255,255,0.75)";
-      roundRect(x, tx + 11, by + bh - 7, 10, 3, 2);
+  drawMark(x, tx + 11 * k, ty + 11 * k, 22 * k);
+  tx += tile + gap;
+  SOCIAL_HITS.length = 0;
+  for (const social of SOCIALS) {
+    const live = social.url !== "";
+    x.globalAlpha = live ? 1 : 0.32;
+    x.fillStyle = "rgba(255,255,255,0.1)";
+    roundRect(x, tx, ty, tile, tile, 11 * k);
+    x.fillStyle = x.strokeStyle = "#f3ece0";
+    drawGlyph(x, social.id, tx + 10 * k, ty + 10 * k, 24 * k);
+    if (live) {
+      roundRect(x, tx + tile / 2 - 6 * k, ty + tile + 3 * k, 12 * k, 3 * k, 2 * k);
+      SOCIAL_HITS.push({ url: social.url, x0: tx / w, y0: ty / h, x1: (tx + tile) / w, y1: (ty + tile) / h });
     }
-  });
-  // tray: a few status dots and a clock made of bars, so no time or date is claimed
-  x.fillStyle = "rgba(255,255,255,0.7)";
-  for (let i = 0; i < 3; i++) roundRect(x, bx + bw - 118 + i * 16, by + 25, 8, 8, 4);
-  roundRect(x, bx + bw - 58, by + 20, 36, 5, 2);
-  x.fillStyle = "rgba(255,255,255,0.4)";
-  roundRect(x, bx + bw - 52, by + 32, 30, 5, 2);
+    x.globalAlpha = 1;
+    tx += tile + gap;
+  }
+  // tray: signal bars, a battery and a clock made of plain bars, so no time or date is claimed
+  x.fillStyle = "rgba(243,236,224,0.8)";
+  const rx = w - 150 * k;
+  for (let i = 0; i < 4; i++) roundRect(x, rx + i * 6 * k, by + bh / 2 + 6 * k - i * 4 * k, 4 * k, 4 * k + i * 4 * k, 1.5 * k);
+  x.strokeStyle = "rgba(243,236,224,0.8)";
+  x.lineWidth = 1.6 * k;
+  x.beginPath();
+  x.roundRect(rx + 38 * k, by + bh / 2 - 7 * k, 26 * k, 14 * k, 3 * k);
+  x.stroke();
+  roundRect(x, rx + 41 * k, by + bh / 2 - 4 * k, 15 * k, 8 * k, 1.5 * k);
+  roundRect(x, rx + 82 * k, by + bh / 2 - 8 * k, 40 * k, 5 * k, 2 * k);
+  x.fillStyle = "rgba(243,236,224,0.45)";
+  roundRect(x, rx + 90 * k, by + bh / 2 + 3 * k, 32 * k, 5 * k, 2 * k);
 }
 
 /** The desktop: a calm wallpaper lit from one corner, the mark in the middle, the taskbar below. */
 function screenTexture() {
   const c = document.createElement("canvas");
-  c.width = 1280;
-  c.height = 800;
+  c.width = 2560;
+  c.height = 1600;
   const x = c.getContext("2d")!;
-  const bg = x.createLinearGradient(0, 0, c.width, c.height);
+  x.scale(2, 2);
+  const view = { width: 1280, height: 800 };
+  const bg = x.createLinearGradient(0, 0, view.width, view.height);
   bg.addColorStop(0, "#232b3f");
   bg.addColorStop(0.55, "#141824");
   bg.addColorStop(1, "#0b0c12");
   x.fillStyle = bg;
-  x.fillRect(0, 0, c.width, c.height);
+  x.fillRect(0, 0, view.width, view.height);
   for (const [cx, cy, r, color] of [[250, 140, 620, "rgba(106,137,167,0.5)"], [1080, 700, 560, "rgba(112,174,110,0.22)"], [900, 120, 420, "rgba(201,162,122,0.2)"]] as const) {
     const g = x.createRadialGradient(cx, cy, 0, cx, cy, r);
     g.addColorStop(0, color);
     g.addColorStop(1, "rgba(0,0,0,0)");
     x.fillStyle = g;
-    x.fillRect(0, 0, c.width, c.height);
+    x.fillRect(0, 0, view.width, view.height);
   }
   // long soft ribbons, like folded paper catching the light
   x.globalCompositeOperation = "lighter";
   for (let i = 0; i < 5; i++) {
-    const g = x.createLinearGradient(0, 0, c.width, 0);
+    const g = x.createLinearGradient(0, 0, view.width, 0);
     g.addColorStop(0, "rgba(255,255,255,0)");
     g.addColorStop(0.5, `rgba(190,205,230,${0.035 + i * 0.012})`);
     g.addColorStop(1, "rgba(255,255,255,0)");
@@ -139,7 +212,8 @@ function screenTexture() {
   }
   x.globalCompositeOperation = "source-over";
   x.fillStyle = "#f3ece0";
-  drawMark(x, (c.width - 150) / 2, (c.height - 150) / 2 - 30, 150);
+  drawMark(x, (view.width - 150) / 2, (view.height - 150) / 2 - 30, 150);
+  x.setTransform(1, 0, 0, 1, 0, 0);
   drawTaskbar(x, c.width, c.height);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
@@ -502,6 +576,7 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
 
   let setLid: (degrees: number) => void = () => {};
   let screenMat: THREE.MeshStandardMaterial | null = null;
+  let screenMesh: THREE.Mesh | null = null;
   const model = new GLTFLoader().loadAsync(MODEL.url).then((gltf) => {
     const root = gltf.scene;
     const lidNode = root.getObjectByName(MODEL.lid);
@@ -523,6 +598,7 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
     // in this file the panel is modelled facing into the lid, so it has to be drawn from both sides to be seen
     screenMat.side = THREE.DoubleSide;
     panel.material = screenMat;
+    screenMesh = panel;
 
     // the mark on the outside of the lid, upright when you stand behind the open laptop; the lid node is
     // stretched unevenly, so the mark is squeezed back by the same amounts
@@ -620,6 +696,32 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
   const markQ = new THREE.Quaternion();
   const worldUp = new THREE.Vector3(0, 1, 0);
   const blend = (a: Shot, b: Shot, t: number): Shot => ({ az: mix(a.az, b.az, t), el: mix(a.el, b.el, t), r: mix(a.r, b.r, t), x: mix(a.x, b.x, t), y: mix(a.y, b.y, t) });
+
+  // The taskbar shortcuts are real links: a ray from the pointer finds the spot on the screen it touches,
+  // and that spot is looked up among the shortcuts drawn there.
+  const ray = new THREE.Raycaster();
+  const ndc = new THREE.Vector2();
+  const shortcutAt = (e: PointerEvent | MouseEvent) => {
+    if (!screenMesh || !screenMat || screenMat.emissiveIntensity < 0.3) return null;
+    const box = canvas.getBoundingClientRect();
+    ndc.set(((e.clientX - box.left) / box.width) * 2 - 1, -((e.clientY - box.top) / box.height) * 2 + 1);
+    ray.setFromCamera(ndc, camera);
+    const hit = ray.intersectObject(screenMesh, false)[0];
+    if (!hit?.uv) return null;
+    // the panel's texture runs right to left, and canvas rows run top to bottom
+    const u = 1 - hit.uv.x;
+    const v = 1 - hit.uv.y;
+    return SOCIAL_HITS.find((h) => u >= h.x0 && u <= h.x1 && v >= h.y0 && v <= h.y1) ?? null;
+  };
+  const onHover = (e: PointerEvent) => {
+    canvas.style.cursor = shortcutAt(e) ? "pointer" : "";
+  };
+  const onClick = (e: MouseEvent) => {
+    const hit = shortcutAt(e);
+    if (hit) window.open(hit.url, "_blank", "noopener,noreferrer");
+  };
+  canvas.addEventListener("pointermove", onHover);
+  canvas.addEventListener("click", onClick);
 
   let raf = 0;
   const t0 = performance.now();
@@ -763,6 +865,8 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
     },
     dispose() {
       cancelAnimationFrame(raf);
+      canvas.removeEventListener("pointermove", onHover);
+      canvas.removeEventListener("click", onClick);
       scene.traverse((o) => {
         const mesh = o as THREE.Mesh;
         mesh.geometry?.dispose();
