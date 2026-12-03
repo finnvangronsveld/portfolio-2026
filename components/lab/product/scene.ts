@@ -72,18 +72,17 @@ function roundRect(x: CanvasRenderingContext2D, px: number, py: number, w: numbe
   x.fill();
 }
 
-/**
- * The shortcuts in the laptop's taskbar. An entry without a url is drawn faded and cannot be clicked:
- * it is waiting for Finn's own link. Nothing here is guessed except GitHub, which is where this repo lives.
- */
+/** The shortcuts in the laptop's taskbar, with the links Finn supplied. */
 const SOCIALS: { id: "github" | "linkedin" | "instagram" | "mail"; url: string }[] = [
   { id: "github", url: "https://github.com/finnvangronsveld" },
-  { id: "linkedin", url: "" },
-  { id: "instagram", url: "" },
-  { id: "mail", url: "" },
+  { id: "linkedin", url: "https://www.linkedin.com/in/finnvangronsveld/" },
+  { id: "instagram", url: "https://www.instagram.com/finnvangronsveld/" },
+  { id: "mail", url: "mailto:finn@flipforward.be" },
 ];
 /** Where each clickable shortcut sits on the screen, as fractions of its width and height. */
-const SOCIAL_HITS: { url: string; x0: number; y0: number; x1: number; y1: number }[] = [];
+const SOCIAL_HITS: { index: number; url: string; x0: number; y0: number; x1: number; y1: number }[] = [];
+/** How far each shortcut is into its hover state, 0..1. */
+type Hover = number[];
 
 const GITHUB_PATH =
   "M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12";
@@ -122,11 +121,32 @@ function drawGlyph(x: CanvasRenderingContext2D, id: string, px: number, py: numb
   x.restore();
 }
 
+function copyOf(c: HTMLCanvasElement) {
+  const out = document.createElement("canvas");
+  out.width = c.width;
+  out.height = c.height;
+  out.getContext("2d")!.drawImage(c, 0, 0);
+  return out;
+}
+
+/** Paints the taskbar afresh on a screen picture, with the shortcuts at the given hover amounts. */
+function repaintTaskbar(tex: THREE.Texture, hover: Hover) {
+  const c = tex.image as HTMLCanvasElement;
+  const bare = tex.userData.bare as HTMLCanvasElement | undefined;
+  if (!bare) return;
+  const x = c.getContext("2d")!;
+  x.setTransform(1, 0, 0, 1, 0, 0);
+  const top = Math.floor(c.height * 0.86);
+  x.drawImage(bare, 0, top, c.width, c.height - top, 0, top, c.width, c.height - top);
+  drawTaskbar(x, c.width, c.height, hover);
+  tex.needsUpdate = true;
+}
+
 /**
  * The laptop's own little operating system: a frosted bar across the bottom with a start button, the
  * shortcuts in the middle and a tray on the right. Records where the clickable shortcuts ended up.
  */
-function drawTaskbar(x: CanvasRenderingContext2D, w: number, h: number) {
+function drawTaskbar(x: CanvasRenderingContext2D, w: number, h: number, hover: Hover = []) {
   const k = w / 1280;
   const bh = 64 * k;
   const by = h - bh;
@@ -146,20 +166,29 @@ function drawTaskbar(x: CanvasRenderingContext2D, w: number, h: number) {
   drawMark(x, tx + 11 * k, ty + 11 * k, 22 * k);
   tx += tile + gap;
   SOCIAL_HITS.length = 0;
-  for (const social of SOCIALS) {
+  SOCIALS.forEach((social, index) => {
     const live = social.url !== "";
+    // hovered: the tile lifts, grows a little and lights up
+    const hv = hover[index] ?? 0;
+    const grow = 1 + hv * 0.16;
+    x.save();
+    x.translate(tx + tile / 2, ty + tile / 2 - hv * 7 * k);
+    x.scale(grow, grow);
+    x.translate(-tile / 2, -tile / 2);
     x.globalAlpha = live ? 1 : 0.32;
-    x.fillStyle = "rgba(255,255,255,0.1)";
-    roundRect(x, tx, ty, tile, tile, 11 * k);
+    x.fillStyle = `rgba(255,255,255,${0.1 + hv * 0.2})`;
+    roundRect(x, 0, 0, tile, tile, 11 * k);
     x.fillStyle = x.strokeStyle = "#f3ece0";
-    drawGlyph(x, social.id, tx + 10 * k, ty + 10 * k, 24 * k);
+    drawGlyph(x, social.id, 10 * k, 10 * k, 24 * k);
+    x.restore();
     if (live) {
-      roundRect(x, tx + tile / 2 - 6 * k, ty + tile + 3 * k, 12 * k, 3 * k, 2 * k);
-      SOCIAL_HITS.push({ url: social.url, x0: tx / w, y0: ty / h, x1: (tx + tile) / w, y1: (ty + tile) / h });
+      x.fillStyle = "#f3ece0";
+      const dash = (12 + hv * 10) * k;
+      roundRect(x, tx + tile / 2 - dash / 2, ty + tile + 3 * k, dash, 3 * k, 2 * k);
+      SOCIAL_HITS.push({ index, url: social.url, x0: tx / w, y0: ty / h, x1: (tx + tile) / w, y1: (ty + tile) / h });
     }
-    x.globalAlpha = 1;
     tx += tile + gap;
-  }
+  });
   // tray: signal bars, a battery and a clock made of plain bars, so no time or date is claimed
   x.fillStyle = "rgba(243,236,224,0.8)";
   const rx = w - 150 * k;
@@ -214,8 +243,10 @@ function screenTexture() {
   x.fillStyle = "#f3ece0";
   drawMark(x, (view.width - 150) / 2, (view.height - 150) / 2 - 30, 150);
   x.setTransform(1, 0, 0, 1, 0, 0);
+  const bare = copyOf(c);
   drawTaskbar(x, c.width, c.height);
   const t = new THREE.CanvasTexture(c);
+  t.userData.bare = bare;
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 8;
   return t;
@@ -294,6 +325,7 @@ function projectTexture(n: number, blurred: boolean) {
   x.font = "400 30px Georgia, serif";
   x.fillStyle = "rgba(243,236,224,0.6)";
   x.fillText("[ screenshot of this site? ]", c.width / 2, 520);
+  const bare = copyOf(c);
   drawTaskbar(x, c.width, c.height);
   let out = c;
   if (blurred) {
@@ -305,6 +337,7 @@ function projectTexture(n: number, blurred: boolean) {
     o.drawImage(c, 0, 0, 640, 400);
   }
   const t = new THREE.CanvasTexture(out);
+  if (!blurred) t.userData.bare = bare;
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 8;
   return t;
@@ -713,14 +746,23 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
     const v = 1 - hit.uv.y;
     return SOCIAL_HITS.find((h) => u >= h.x0 && u <= h.x1 && v >= h.y0 && v <= h.y1) ?? null;
   };
+  let hovered = -1;
+  const hover: Hover = SOCIALS.map(() => 0);
+  let painted: THREE.Texture | null = null;
   const onHover = (e: PointerEvent) => {
-    canvas.style.cursor = shortcutAt(e) ? "pointer" : "";
+    const hit = shortcutAt(e);
+    hovered = hit ? hit.index : -1;
+    canvas.style.cursor = hit ? "pointer" : "";
+  };
+  const onLeave = () => {
+    hovered = -1;
   };
   const onClick = (e: MouseEvent) => {
     const hit = shortcutAt(e);
     if (hit) window.open(hit.url, "_blank", "noopener,noreferrer");
   };
   canvas.addEventListener("pointermove", onHover);
+  canvas.addEventListener("pointerleave", onLeave);
   canvas.addEventListener("click", onClick);
 
   let raf = 0;
@@ -792,6 +834,18 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
     const onScreen = p > 3.45 ? projects[current].sharp : screenMap;
     if (screenMat) {
       if (screenMat.emissiveMap !== onScreen) screenMat.emissiveMap = onScreen;
+      // ease each shortcut towards hovered or not, and repaint the bar only while something is moving
+      let moving = painted !== onScreen;
+      hover.forEach((v, i) => {
+        const to = i === hovered ? 1 : 0;
+        const next = Math.abs(to - v) < 0.004 ? to : v + (to - v) * (still ? 1 : 0.22);
+        if (next !== v) moving = true;
+        hover[i] = next;
+      });
+      if (moving) {
+        repaintTaskbar(onScreen, hover);
+        painted = onScreen;
+      }
       const swap = 1 - smooth(0, 0.14, Math.abs(p - 3.45));
       const between = mix(1, smooth(0, 0.35, Math.abs(Math.cos(Math.PI * state.slide))), d);
       screenMat.emissiveIntensity = lit * mix(0.72, 0.95, d) * (1 - swap) * between;
@@ -866,6 +920,7 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
     dispose() {
       cancelAnimationFrame(raf);
       canvas.removeEventListener("pointermove", onHover);
+      canvas.removeEventListener("pointerleave", onLeave);
       canvas.removeEventListener("click", onClick);
       scene.traverse((o) => {
         const mesh = o as THREE.Mesh;
