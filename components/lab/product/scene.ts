@@ -57,27 +57,133 @@ const glide = (a: number, b: number, x: number) => {
   return t * t * t * (t * (t * 6 - 15) + 10);
 };
 
+/** Draws the mark with its top-left corner at (ox, oy). */
+function drawMark(x: CanvasRenderingContext2D, ox: number, oy: number, size: number) {
+  const k = size / MARK_SIZE;
+  for (const [rx, ry, rw, rh] of MARK_RECTS) x.fillRect(ox + (rx - MARK_MIN) * k, oy + (ry - MARK_MIN) * k, rw * k, rh * k);
+  x.beginPath();
+  x.arc(ox + (MARK_DOT.cx - MARK_MIN) * k, oy + (MARK_DOT.cy - MARK_MIN) * k, MARK_DOT.r * k, 0, Math.PI * 2);
+  x.fill();
+}
+
+function roundRect(x: CanvasRenderingContext2D, px: number, py: number, w: number, h: number, r: number) {
+  x.beginPath();
+  x.roundRect(px, py, w, h, r);
+  x.fill();
+}
+
+/** The laptop's own little operating system: a frosted taskbar with a start button, a row of apps and a tray. */
+function drawTaskbar(x: CanvasRenderingContext2D, w: number, h: number) {
+  const bh = 58;
+  const by = h - bh - 14;
+  const bw = 520;
+  const bx = (w - bw) / 2;
+  x.fillStyle = "rgba(255,255,255,0.13)";
+  roundRect(x, bx, by, bw, bh, 20);
+  x.fillStyle = "rgba(255,255,255,0.22)";
+  roundRect(x, bx, by, bw, 1.5, 1);
+  // start button carries the mark
+  x.fillStyle = "#f3ece0";
+  drawMark(x, bx + 24, by + 17, 24);
+  // apps: plain rounded tiles in the brand colours, one of them "open"
+  const tiles = ["#70ae6e", "#6a89a7", "#e8dccb", "#3a4a86", "#c9a27a", "#8fa3b5", "#d9d4cb"];
+  tiles.forEach((color, i) => {
+    const tx = bx + 78 + i * 52;
+    x.fillStyle = color;
+    roundRect(x, tx, by + 13, 32, 32, 9);
+    if (i === 1 || i === 4) {
+      x.fillStyle = "rgba(255,255,255,0.75)";
+      roundRect(x, tx + 11, by + bh - 7, 10, 3, 2);
+    }
+  });
+  // tray: a few status dots and a clock made of bars, so no time or date is claimed
+  x.fillStyle = "rgba(255,255,255,0.7)";
+  for (let i = 0; i < 3; i++) roundRect(x, bx + bw - 118 + i * 16, by + 25, 8, 8, 4);
+  roundRect(x, bx + bw - 58, by + 20, 36, 5, 2);
+  x.fillStyle = "rgba(255,255,255,0.4)";
+  roundRect(x, bx + bw - 52, by + 32, 30, 5, 2);
+}
+
+/** The desktop: a calm wallpaper lit from one corner, the mark in the middle, the taskbar below. */
 function screenTexture() {
   const c = document.createElement("canvas");
   c.width = 1280;
   c.height = 800;
   const x = c.getContext("2d")!;
   const bg = x.createLinearGradient(0, 0, c.width, c.height);
-  bg.addColorStop(0, "#17161a");
-  bg.addColorStop(1, "#0b0b0d");
+  bg.addColorStop(0, "#232b3f");
+  bg.addColorStop(0.55, "#141824");
+  bg.addColorStop(1, "#0b0c12");
   x.fillStyle = bg;
   x.fillRect(0, 0, c.width, c.height);
-  const size = 170;
-  const k = size / MARK_SIZE;
-  const ox = (c.width - size) / 2;
-  const oy = (c.height - size) / 2;
+  for (const [cx, cy, r, color] of [[250, 140, 620, "rgba(106,137,167,0.5)"], [1080, 700, 560, "rgba(112,174,110,0.22)"], [900, 120, 420, "rgba(201,162,122,0.2)"]] as const) {
+    const g = x.createRadialGradient(cx, cy, 0, cx, cy, r);
+    g.addColorStop(0, color);
+    g.addColorStop(1, "rgba(0,0,0,0)");
+    x.fillStyle = g;
+    x.fillRect(0, 0, c.width, c.height);
+  }
+  // long soft ribbons, like folded paper catching the light
+  x.globalCompositeOperation = "lighter";
+  for (let i = 0; i < 5; i++) {
+    const g = x.createLinearGradient(0, 0, c.width, 0);
+    g.addColorStop(0, "rgba(255,255,255,0)");
+    g.addColorStop(0.5, `rgba(190,205,230,${0.035 + i * 0.012})`);
+    g.addColorStop(1, "rgba(255,255,255,0)");
+    x.strokeStyle = g;
+    x.lineWidth = 90 - i * 12;
+    x.beginPath();
+    x.moveTo(-80, 620 - i * 70);
+    x.bezierCurveTo(360, 380 - i * 60, 780, 760 - i * 90, 1360, 300 - i * 40);
+    x.stroke();
+  }
+  x.globalCompositeOperation = "source-over";
   x.fillStyle = "#f3ece0";
-  for (const [rx, ry, rw, rh] of MARK_RECTS) x.fillRect(ox + (rx - MARK_MIN) * k, oy + (ry - MARK_MIN) * k, rw * k, rh * k);
-  x.beginPath();
-  x.arc(ox + (MARK_DOT.cx - MARK_MIN) * k, oy + (MARK_DOT.cy - MARK_MIN) * k, MARK_DOT.r * k, 0, Math.PI * 2);
-  x.fill();
+  drawMark(x, (c.width - 150) / 2, (c.height - 150) / 2 - 30, 150);
+  drawTaskbar(x, c.width, c.height);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+
+/** Brushed aluminium: fine streaks along one direction. Read as both gloss variation and relief. */
+function brushedTexture() {
+  const c = document.createElement("canvas");
+  c.width = c.height = 512;
+  const x = c.getContext("2d")!;
+  x.fillStyle = "#9a9a9a";
+  x.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 2600; i++) {
+    const v = Math.random() > 0.5 ? 255 : 0;
+    x.fillStyle = `rgba(${v},${v},${v},${0.02 + Math.random() * 0.06})`;
+    x.fillRect(Math.random() * 512 - 200, Math.random() * 512, 120 + Math.random() * 500, 1);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(2, 6);
+  t.anisotropy = 8;
+  return t;
+}
+
+/** Woven carbon fibre for the palm rest: a small twill of light and dark diagonals. */
+function weaveTexture() {
+  const c = document.createElement("canvas");
+  c.width = c.height = 64;
+  const x = c.getContext("2d")!;
+  for (let ty = 0; ty < 4; ty++)
+    for (let tx = 0; tx < 4; tx++) {
+      const over = (tx + ty) % 2 === 0;
+      const g = over ? x.createLinearGradient(tx * 16, 0, tx * 16 + 16, 0) : x.createLinearGradient(0, ty * 16, 0, ty * 16 + 16);
+      g.addColorStop(0, "#5a5a5a");
+      g.addColorStop(0.5, "#b4b4b4");
+      g.addColorStop(1, "#5a5a5a");
+      x.fillStyle = g;
+      x.fillRect(tx * 16, ty * 16, 16, 16);
+    }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(26, 26);
   t.anisotropy = 8;
   return t;
 }
@@ -114,6 +220,7 @@ function projectTexture(n: number, blurred: boolean) {
   x.font = "400 30px Georgia, serif";
   x.fillStyle = "rgba(243,236,224,0.6)";
   x.fillText("[ screenshot of this site? ]", c.width / 2, 520);
+  drawTaskbar(x, c.width, c.height);
   let out = c;
   if (blurred) {
     out = document.createElement("canvas");
@@ -331,7 +438,7 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
   const drawTitle = () => {
     const x = titleCanvas.getContext("2d")!;
     x.clearRect(0, 0, 2048, 512);
-    x.fillStyle = "#101012";
+    x.fillStyle = "#9b9892";
     x.textBaseline = "alphabetic";
     const upright = '400 330px "Zodiak", Georgia, serif';
     const slanted = 'italic 400 330px "Zodiak", Georgia, serif';
@@ -424,11 +531,33 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
     mark.position.set(MODEL.lidMid[0], MODEL.lidBack + 0.0015, MODEL.lidMid[1]);
     lidNode.add(mark);
 
+    // The file's surfaces are flat colours. Give them what the real thing is made of: brushed aluminium
+    // for the shell, woven carbon for the palm rest, soft-touch keys, black glass around the screen.
+    const brushed = brushedTexture();
+    const weave = weaveTexture();
+    const made: Record<string, THREE.Material> = {
+      // not fully metallic: a pure mirror-metal lid turns black whenever it faces the dark side of the sky
+      color: new THREE.MeshPhysicalMaterial({ color: 0xcfd2d6, metalness: 0.5, roughness: 0.7, roughnessMap: brushed, bumpMap: brushed, bumpScale: 0.35, clearcoat: 0.3, clearcoatRoughness: 0.35 }),
+      dark: new THREE.MeshPhysicalMaterial({ color: 0x17181b, metalness: 0.1, roughness: 0.7, roughnessMap: weave, bumpMap: weave, bumpScale: 0.6, clearcoat: 0.6, clearcoatRoughness: 0.28 }),
+      border: new THREE.MeshPhysicalMaterial({ color: 0x050506, metalness: 0, roughness: 0.2, clearcoat: 1, clearcoatRoughness: 0.08 }),
+      material: new THREE.MeshPhysicalMaterial({ color: 0x1b1c20, metalness: 0, roughness: 0.16, clearcoat: 1, clearcoatRoughness: 0.1 }),
+    };
+    // several faces in this file are modelled inside out (the lid's back plate among them), so draw both sides
+    for (const m of Object.values(made)) m.side = THREE.DoubleSide;
+    made["color.001"] = made.color;
+    made.screen_border = made.border;
     root.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh) return;
       mesh.castShadow = true;
       mesh.receiveShadow = true;
+      const old = mesh.material as THREE.MeshStandardMaterial;
+      if (mesh !== panel && made[old.name]) mesh.material = made[old.name];
+      else if (old.name === "keyboard") {
+        old.roughness = 0.5;
+        old.metalness = 0;
+        old.envMapIntensity = 0.7;
+      }
     });
     // turn the laptop so its front faces the viewer's side of the scene
     const holder = new THREE.Group();
