@@ -49,6 +49,9 @@
    so it stays smooth while nothing else is running yet. */
 .flash { position: absolute; left: 50%; top: 50%; width: 110vmin; height: 110vmin; margin: -55vmin 0 0 -55vmin; border-radius: 50%; background: radial-gradient(circle, #fff 0%, rgb(255 255 255 / 0.85) 16%, rgb(255 255 255 / 0) 62%); opacity: 0; transform: scale(0.15); animation: flash 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) 0.3s forwards; will-change: transform, opacity; }
 .streak { position: absolute; left: 0; right: 0; top: 50%; height: 2px; margin-top: -1px; background: linear-gradient(90deg, transparent, #fff 35%, #fff 65%, transparent); opacity: 0; transform: scaleX(0.05); animation: streak 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) 0.34s forwards; will-change: transform, opacity; }
+/* loading: a hairline under the mark that fills as the laptop arrives */
+.loadLine { position: absolute; left: 50%; top: calc(50% + 15vmin + 30px); width: 150px; margin-left: -75px; height: 2px; border-radius: 2px; background: rgb(30 37 53 / 0.14); overflow: hidden; opacity: 0; animation: appear 0.4s ease-out 1s forwards; }
+.loadLine b { display: block; height: 100%; background: var(--lid-ink); transform-origin: left; transform: scaleX(0); transition: transform 0.35s ease-out; }
 @keyframes appear { to { opacity: 1; } }
 @keyframes flash {
   0% { opacity: 0; transform: scale(0.15); }

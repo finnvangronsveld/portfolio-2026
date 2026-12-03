@@ -169,7 +169,7 @@ export function createOS(opts: { photos: string[]; projects: { name: string; url
   let menu = false;
   let off = 0;
   let dirty = false;
-  let drag: { win: Win; dx: number; dy: number } | null = null;
+  let drag: { win: Win; dx: number; dy: number; under?: HTMLCanvasElement; sprite?: HTMLCanvasElement } | null = null;
   let toast: { text: string; until: number } | null = null;
   let party = 0;
   let typed = "";
@@ -877,9 +877,8 @@ export function createOS(opts: { photos: string[]; projects: { name: string; url
     cur = null;
   }
 
-  return {
-    /** Paints everything except the taskbar. `plain` paints the built-in wallpaper. W and H are the screen in its own units. */
-    draw(x: Ctx, W: number, H: number, plain: () => void) {
+  /** Paints the desktop and everything on it. `skip` leaves one window out (the one being dragged). */
+  function paint(x: Ctx, W: number, H: number, plain: (c: Ctx) => void, skip: Win | null) {
       hits.length = 0;
       const now = performance.now();
       const img = settings.wallpaper >= 0 ? imageAt(settings.wallpaper) : null;
@@ -888,7 +887,7 @@ export function createOS(opts: { photos: string[]; projects: { name: string; url
         cover(x, img, { x: 0, y: 0, w: W, h: H });
         x.fillStyle = "rgba(8,10,16,0.22)";
         x.fillRect(0, 0, W, H);
-      } else plain();
+      } else plain(x);
       x.filter = "none";
       // the mark in the middle of the built-in wallpaper does not like being poked
       if (!img)
@@ -913,7 +912,7 @@ export function createOS(opts: { photos: string[]; projects: { name: string; url
         x.shadowBlur = 0;
         hit(ix - 10, iy - 6, 84, 100, () => launch(a.id, W, H));
       });
-      wins.forEach((win, i) => drawWindow(x, win, i === wins.length - 1));
+      wins.forEach((win, i) => win !== skip && drawWindow(x, win, i === wins.length - 1));
       if (menu) {
         const rows = [...APPS.filter((a) => a.desktop).map((a) => ({ label: a.label, id: a.id as AppId | null, act: () => void launch(a.id, W, H) })), { label: "Shut down", id: null, act: () => { off = performance.now() + 2600; menu = false; wins.length = 0; } }];
         const mw = 240;
@@ -962,6 +961,33 @@ export function createOS(opts: { photos: string[]; projects: { name: string; url
           x.fillText("Just kidding.", W / 2, H / 2);
         }
       }
+    }
+
+  return {
+    /** Paints everything except the taskbar. `plain` paints the built-in wallpaper. W and H are the screen in its own units. */
+    draw(x: Ctx, W: number, H: number, plain: (c: Ctx) => void) {
+      // Dragging: everything except the moving window is painted once into a picture, the window into another,
+      // and each frame only stacks those two. That keeps a drag light however much is on the screen.
+      if (drag) {
+        const k = x.getTransform().a;
+        const pad = 70;
+        if (!drag.under) {
+          const sheet = (w: number, h: number) => Object.assign(document.createElement("canvas"), { width: Math.ceil(w * k), height: Math.ceil(h * k) });
+          drag.under = sheet(W, H);
+          const ux = drag.under.getContext("2d")!;
+          ux.scale(k, k);
+          paint(ux, W, H, plain, drag.win);
+          drag.sprite = sheet(drag.win.w + pad * 2, drag.win.h + pad * 2);
+          const sx = drag.sprite.getContext("2d")!;
+          sx.scale(k, k);
+          sx.translate(pad - drag.win.x, pad - drag.win.y);
+          drawWindow(sx, drag.win, true);
+        }
+        x.drawImage(drag.under, 0, 0, W, H);
+        x.drawImage(drag.sprite!, drag.win.x - pad, drag.win.y - pad, drag.win.w + pad * 2, drag.win.h + pad * 2);
+        return;
+      }
+      paint(x, W, H, plain, null);
     },
     /** The pointer goes down at (px, py) in screen units. Returns true when the screen needs a repaint. */
     down(px: number, py: number, right = false) {
@@ -995,6 +1021,7 @@ export function createOS(opts: { photos: string[]; projects: { name: string; url
       return true;
     },
     up() {
+      if (drag) dirty = true;
       drag = null;
     },
     /** Whether (px, py) is over something clickable. */

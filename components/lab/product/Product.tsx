@@ -98,7 +98,12 @@ export default function Product() {
     const fine = window.matchMedia("(pointer: fine)").matches;
     // set once the page's own animation helpers exist; the scene calls it when the laptop is opened to play
     let onPlay: (on: boolean) => void = () => {};
-    const scene = createProductScene(canvas.current!, { reducedMotion: reduced, onPlay: (on) => onPlay(on) });
+    const scene = createProductScene(canvas.current!, {
+      reducedMotion: reduced,
+      onPlay: (on) => onPlay(on),
+      // the line under the mark fills as the model and the light arrive
+      onProgress: (done) => el.querySelector<HTMLElement>("[data-load] b")?.style.setProperty("transform", `scaleX(${done})`),
+    });
     const prevBg = document.body.style.background;
 
     gsap.registerPlugin(Observer);
@@ -398,6 +403,9 @@ export default function Product() {
             {/* nothing, then a flash, and the mark is there; a streak of light runs over it once */}
             <i className={s.flash} />
             <i className={s.streak} />
+            <i className={s.loadLine} data-load>
+              <b />
+            </i>
             <svg className={s.introMark} viewBox="999 999 8002 8002">
               <defs>
                 <clipPath id="product-mark-clip">

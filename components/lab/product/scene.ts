@@ -270,7 +270,7 @@ function paintDesktop(tex: THREE.Texture, os: OS) {
   const c = tex.image as HTMLCanvasElement;
   const x = c.getContext("2d")!;
   x.setTransform(c.width / SCREEN.w, 0, 0, c.height / SCREEN.h, 0, 0);
-  os.draw(x, SCREEN.w, SCREEN.h, () => x.drawImage(tex.userData.wall as HTMLCanvasElement, 0, 0, SCREEN.w, SCREEN.h));
+  os.draw(x, SCREEN.w, SCREEN.h, (c) => c.drawImage(tex.userData.wall as HTMLCanvasElement, 0, 0, SCREEN.w, SCREEN.h));
   x.setTransform(1, 0, 0, 1, 0, 0);
   // keep the strip under the taskbar, so the bar can be redrawn on its own when a shortcut is hovered
   const bare = ((tex.userData.bare as HTMLCanvasElement | undefined) ??= Object.assign(document.createElement("canvas"), { width: c.width, height: c.height }));
@@ -466,6 +466,18 @@ void main(){
   float span = smoothstep(1.7, .12, length(d2)) * smoothstep(-.25, .55, d2.y / (length(d2) + .001));
   float lightAmt = shafts * span * .5 * uFloodOn;
   room = mix(room, mix(uFlood, vec3(1.), .3), lightAmt);
+  // a little life in the still rooms: soft motes of light drifting up, in the lamp's colour, each breathing at its own pace
+  float motes = 0.;
+  for (int i = 0; i < 3; i++) {
+    float fi = float(i);
+    vec2 q = p * (4.5 + fi * 3.2) + vec2(uTime * .012 * (1. + fi) + fi * 5.3, -uTime * (.035 + .02 * fi));
+    vec2 id = floor(q);
+    vec2 at = fract(q) - .5 - (vec2(hash(id + 3.1 + fi), hash(id + 7.7 + fi)) - .5) * .6;
+    float h = hash(id + fi * 17.);
+    float size = .07 + .13 * h;
+    motes += smoothstep(size, size * .15, length(at)) * step(.62, h) * (.5 + .5 * sin(uTime * (.5 + h) + h * 40.)) * (1. - fi * .22);
+  }
+  room = mix(room, mix(uFlood, vec3(1.), .2), clamp(motes, 0., 1.) * .55);
   float gr = hash(floor(gl_FragCoord.xy / 1.5) + floor(uTime * 14.) * 7.) - .5;
   room += gr * .034 * clamp(amt + lightAmt, 0., 1.);
   gl_FragColor = vec4(pre(mix(sky, room, uCalm)), 1.);
@@ -559,7 +571,14 @@ export type ProductScene = {
   dispose(): void;
 };
 
-export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMotion: boolean; onPlay?: (on: boolean) => void }): ProductScene {
+export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMotion: boolean; onPlay?: (on: boolean) => void; onProgress?: (done: number) => void }): ProductScene {
+  // how much of the two big downloads (laptop model, light) has arrived, for the loading line
+  const got = { model: 0, sky: 0 };
+  const report = () => opts.onProgress?.(Math.min(0.94, got.model * 0.25 + got.sky * 0.69));
+  const share = (key: "model" | "sky", fallback: number) => (e: ProgressEvent) => {
+    got[key] = Math.min(1, e.loaded / (e.lengthComputable && e.total ? e.total : fallback));
+    report();
+  };
   const coarse = window.matchMedia("(pointer: coarse)").matches;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   // a little more than the screen needs, so thin edges and highlights on the laptop stay as crisp as the type
@@ -660,6 +679,13 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
   const os = createOS({ photos: PHOTOS, projects: PROJECTS.map((pr) => ({ name: pr.shot, url: `https://${pr.host}` })), onChange: () => repaintDesk() });
   const screenMap = screenTexture(os);
   const repaintDesk = () => {
+    // While a window is dragged the picture changes every frame: skip the mipmaps then (they cost most of
+    // the upload) and build them again on the first repaint after the drag.
+    const fast = os.dragging;
+    if (screenMap.generateMipmaps === fast) {
+      screenMap.generateMipmaps = !fast;
+      screenMap.minFilter = fast ? THREE.LinearFilter : THREE.LinearMipmapLinearFilter;
+    }
     paintDesktop(screenMap, os);
     painted = null;
   };
@@ -708,7 +734,7 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
   let setLid: (degrees: number) => void = () => {};
   let screenMat: THREE.MeshStandardMaterial | null = null;
   let screenMesh: THREE.Mesh | null = null;
-  const model = new GLTFLoader().loadAsync(MODEL.url).then((gltf) => {
+  const model = new GLTFLoader().loadAsync(MODEL.url, share("model", 1_060_000)).then((gltf) => {
     const root = gltf.scene;
     const lidNode = root.getObjectByName(MODEL.lid);
     const panel = root.getObjectByName(MODEL.screen) as THREE.Mesh | undefined;
@@ -773,7 +799,7 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
     laptop.add(holder);
   });
 
-  const sky = new HDRLoader().setDataType(THREE.FloatType).loadAsync(ENV_URL).then((tex) => {
+  const sky = new HDRLoader().setDataType(THREE.FloatType).loadAsync(ENV_URL, share("sky", 5_700_000)).then((tex) => {
     tex.mapping = THREE.EquirectangularReflectionMapping;
     scene.environment = tex;
     const found = readSky(tex as unknown as THREE.DataTexture);
@@ -793,6 +819,7 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
       const wait = () => (++frames > 4 ? done() : requestAnimationFrame(wait));
       requestAnimationFrame(wait);
     });
+    opts.onProgress?.(1);
   });
 
   const still = opts.reducedMotion;
