@@ -1,0 +1,640 @@
+import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { HDRLoader } from "three/examples/jsm/loaders/HDRLoader.js";
+import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
+
+/** Laptop width in scene units; everything else follows from the model. */
+const W = 3.2;
+
+/**
+ * Facts measured from the downloaded model, in its own units (x = width, y = up, z = back → front).
+ * "HUAWEI MateBook X" by DailyArt (D.art), CC BY-NC. The whole laptop is one welded mesh with the lid
+ * standing straight up and the wallpaper painted into its texture, so the lid is cut loose here and
+ * hung on a hinge, and our own screen is laid over the painted one.
+ */
+const MODEL = {
+  url: "/lab/product/matebook.glb",
+  width: 2,
+  /** underside of the base */
+  bottom: -0.726,
+  /** hinge line (y, z) */
+  hinge: [-0.662, -0.719] as const,
+  /** z of the lid's outer and inner face while it stands upright */
+  lidBack: -0.727,
+  lidFront: -0.7096,
+  /** the panel inside the bezel: x from -w to w, y from y0 to y1 */
+  screen: { w: 0.978, y0: -0.585, y1: 0.708 },
+};
+const SCALE = W / MODEL.width;
+/** Real sunset, shot near Kloppenheim: "Kloppenheim 06" from Poly Haven, CC0. */
+const ENV_URL = "/lab/product/sunset_2k.hdr";
+/** Where the sun should stand in the scene: in front of the laptop, a little to the right. */
+const SUN_AZIMUTH = 0.66;
+
+/** The F mark, taken 1:1 from the brand kit SVG (viewBox 0 0 10000 10000). */
+const MARK_RECTS: [number, number, number, number][] = [
+  [999.41, 999.68, 1498.58, 7995.66],
+  [999.41, 999.68, 8000.54, 1493.69],
+  [3493.78, 3496.5, 5506.17, 1501.02],
+  [3493.78, 5993.31, 1506.72, 3002.03],
+];
+const MARK_DOT = { cx: 7506.25, cy: 7494.33, r: 1501.02 };
+const MARK_MIN = 999.41;
+const MARK_SIZE = 8000.54;
+/** Size of the mark on the lid, in model units (the lid is 2 wide). */
+const MARK_ON_LID = 0.2;
+
+const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
+const smooth = (a: number, b: number, x: number) => {
+  const t = clamp01((x - a) / (b - a));
+  return t * t * (3 - 2 * t);
+};
+const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+/** Like smooth, but it also starts and stops without any jolt: used for the camera. */
+const glide = (a: number, b: number, x: number) => {
+  const t = clamp01((x - a) / (b - a));
+  return t * t * t * (t * (t * 6 - 15) + 10);
+};
+
+function screenTexture() {
+  const c = document.createElement("canvas");
+  c.width = 1280;
+  c.height = 800;
+  const x = c.getContext("2d")!;
+  const bg = x.createLinearGradient(0, 0, c.width, c.height);
+  bg.addColorStop(0, "#17161a");
+  bg.addColorStop(1, "#0b0b0d");
+  x.fillStyle = bg;
+  x.fillRect(0, 0, c.width, c.height);
+  const size = 170;
+  const k = size / MARK_SIZE;
+  const ox = (c.width - size) / 2;
+  const oy = (c.height - size) / 2;
+  x.fillStyle = "#f3ece0";
+  for (const [rx, ry, rw, rh] of MARK_RECTS) x.fillRect(ox + (rx - MARK_MIN) * k, oy + (ry - MARK_MIN) * k, rw * k, rh * k);
+  x.beginPath();
+  x.arc(ox + (MARK_DOT.cx - MARK_MIN) * k, oy + (MARK_DOT.cy - MARK_MIN) * k, MARK_DOT.r * k, 0, Math.PI * 2);
+  x.fill();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+
+/** How many projects the carousel holds. Placeholders until Finn supplies the real ones. */
+export const PROJECT_COUNT = 5;
+
+/** A stand-in for a project's site: browser bar, a number, and a note that the screenshot is still missing. */
+function projectTexture(n: number, blurred: boolean) {
+  const c = document.createElement("canvas");
+  c.width = 1280;
+  c.height = 800;
+  const x = c.getContext("2d")!;
+  const tones = [["#27303d", "#141a22"], ["#3a322b", "#1a1512"], ["#28352f", "#121a16"], ["#352a35", "#18121a"], ["#2f2f2b", "#151513"]][n % 5];
+  const bg = x.createLinearGradient(0, 0, c.width, c.height);
+  bg.addColorStop(0, tones[0]);
+  bg.addColorStop(1, tones[1]);
+  x.fillStyle = bg;
+  x.fillRect(0, 0, c.width, c.height);
+  x.fillStyle = "rgba(255,255,255,0.07)";
+  x.fillRect(0, 0, c.width, 56);
+  x.fillStyle = "rgba(255,255,255,0.28)";
+  for (let i = 0; i < 3; i++) {
+    x.beginPath();
+    x.arc(34 + i * 26, 28, 7, 0, Math.PI * 2);
+    x.fill();
+  }
+  x.fillStyle = "rgba(255,255,255,0.1)";
+  x.fillRect(360, 14, 560, 28);
+  x.fillStyle = "#f3ece0";
+  x.textAlign = "center";
+  x.font = "italic 400 150px Georgia, serif";
+  x.fillText(`Project 0${n + 1}`, c.width / 2, 440);
+  x.font = "400 30px Georgia, serif";
+  x.fillStyle = "rgba(243,236,224,0.6)";
+  x.fillText("[ screenshot of this site? ]", c.width / 2, 520);
+  let out = c;
+  if (blurred) {
+    out = document.createElement("canvas");
+    out.width = 640;
+    out.height = 400;
+    const o = out.getContext("2d")!;
+    o.filter = "blur(9px)";
+    o.drawImage(c, 0, 0, 640, 400);
+  }
+  const t = new THREE.CanvasTexture(out);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+
+function moteTexture() {
+  const c = document.createElement("canvas");
+  c.width = c.height = 64;
+  const x = c.getContext("2d")!;
+  const g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, "rgba(255,255,255,1)");
+  g.addColorStop(0.35, "rgba(255,255,255,0.35)");
+  g.addColorStop(1, "rgba(255,255,255,0)");
+  x.fillStyle = g;
+  x.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
+}
+
+/**
+ * The air behind everything. Landing: a clear evening sky, bright where the low sun is, with crisp
+ * shafts of light fanning out from the upper left. Later it settles into the even tone of a pale room.
+ * Written in display colours; `pre` undoes the film curve the renderer applies afterwards.
+ */
+const SKY = /* glsl */ `
+precision highp float;
+varying vec2 vUv;
+uniform float uTime, uAspect, uCalm, uGain;
+float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float noise(float x){ float i = floor(x), f = fract(x); f = f*f*(3.-2.*f); return mix(hash(vec2(i, 3.)), hash(vec2(i+1., 3.)), f); }
+vec3 pre(vec3 c){ c = pow(c, vec3(2.2)); return c / max(vec3(0.02), 1.02 - c) * 0.62 * uGain; }
+void main(){
+  vec2 p = (vUv - .5) * vec2(uAspect, 1.);
+  // light pours in from the upper left: warm cream there, cooling to a soft taupe on the far side
+  float lit = smoothstep(1.5, -.2, length(p - vec2(-.75 * uAspect, .55)));
+  vec3 sky = mix(vec3(.44, .39, .34), vec3(.93, .84, .69), lit);
+  sky = mix(sky, vec3(.33, .27, .22), smoothstep(.05, -.7, p.y) * .6);
+  // shafts: thin and thick bands fanning out from a point above the frame
+  vec2 d = p - vec2(-.42 * uAspect, 1.05);
+  float ang = atan(d.x, -d.y);
+  float bands = smoothstep(.42, .78, noise(ang * 13. + uTime * .015)) * .65 + smoothstep(.5, .85, noise(ang * 37. + 9. - uTime * .02)) * .35;
+  float reach = smoothstep(2.3, .25, length(d)) * smoothstep(-.75, .1, ang) * smoothstep(1.25, .25, ang);
+  sky += vec3(1., .93, .78) * bands * reach * .12;
+  vec3 room = vec3(.925, .915, .895) - dot(p, p) * .035;
+  gl_FragColor = vec4(pre(mix(sky, room, uCalm)), 1.);
+}`;
+
+/**
+ * The grade: one "developed photo" treatment over the finished picture, laptop and air alike, so they read
+ * as one exposure. Gentle contrast curve, warm highlights over cool shadows, slightly lifted blacks, a touch
+ * less colour, darker corners, a hair of colour fringing towards the edges, and film grain.
+ */
+const GRADE = {
+  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uAspect: { value: 1 }, uMood: { value: 1 } },
+  vertexShader: "varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }",
+  fragmentShader: /* glsl */ `
+    precision highp float;
+    varying vec2 vUv;
+    uniform sampler2D tDiffuse;
+    uniform float uTime, uAspect, uMood;
+    float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    void main(){
+      vec2 p = (vUv - .5) * vec2(uAspect, 1.);
+      float edge = dot(p, p);
+      vec2 fringe = (vUv - .5) * edge * .006;
+      vec3 c = vec3(texture2D(tDiffuse, vUv + fringe).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv - fringe).b);
+      c = mix(c, c * c * (3. - 2. * c), .28);
+      float l = dot(c, vec3(.2126, .7152, .0722));
+      c += mix(vec3(-.014, .002, .022), vec3(.03, .012, -.022), smoothstep(0., 1., l)) * mix(.55, 1., uMood);
+      c = c * .965 + vec3(.03, .027, .025);
+      c = mix(vec3(dot(c, vec3(.2126, .7152, .0722))), c, .9);
+      c *= 1. - edge * mix(.16, .5, uMood);
+      c += (hash(vUv * vec2(1733., 977.) + fract(uTime) * 61.) - .5) * mix(.03, .05, uMood);
+      gl_FragColor = vec4(c, 1.);
+    }`,
+};
+
+/** Finds the sun and the colour of the haze on the horizon in an equirectangular photo. */
+function readSky(tex: THREE.DataTexture) {
+  const { data, width, height } = tex.image as { data: Float32Array; width: number; height: number };
+  const n = data.length / (width * height);
+  let best = 0;
+  let bu = 0.5;
+  let bv = 0.6;
+  for (let y = 0; y < height; y += 4)
+    for (let x = 0; x < width; x += 4) {
+      const i = (y * width + x) * n;
+      const lum = data[i] * 0.2126 + data[i + 1] * 0.7152 + data[i + 2] * 0.0722;
+      if (lum > best) {
+        best = lum;
+        bu = x / width;
+        bv = y / height;
+      }
+    }
+  // haze: average of the row at the horizon, leaving out the sun itself
+  const haze = new THREE.Vector3();
+  let count = 0;
+  const row = Math.floor(height / 2);
+  for (let x = 0; x < width; x += 2) {
+    const i = (row * width + x) * n;
+    if (data[i] + data[i + 1] + data[i + 2] > 6) continue;
+    haze.x += data[i];
+    haze.y += data[i + 1];
+    haze.z += data[i + 2];
+    count++;
+  }
+  haze.divideScalar(Math.max(1, count));
+  // same mapping three.js uses for an equirectangular background
+  const phi = (bu - 0.5) * Math.PI * 2;
+  const elevation = Math.max(0.06, Math.abs(bv - 0.5) * Math.PI);
+  const azimuth = Math.atan2(Math.cos(phi), Math.sin(phi));
+  return { azimuth, elevation, haze };
+}
+
+/** One camera position per chapter: orbit angle around the laptop, height angle, distance, and what it looks at. */
+type Shot = { az: number; el: number; r: number; x: number; y: number };
+
+export type ProductScene = {
+  /** 0 = landing (seen from behind), 1 = square in front of the open laptop, 2 = laptop to the side (about), 3 = close on the keys (features), 4 = square on again for the projects. */
+  setProgress(p: number): void;
+  /** 0 → 1 once on load: from a close-up of the mark on the lid, the camera pulls back and sinks to the landing shot. */
+  setIntro(v: number): void;
+  /** Which project is on the laptop screen in the projects chapter (0-based). */
+  setProject(i: number): void;
+  /** Pointer position, -1..1 on both axes. */
+  setPointer(x: number, y: number): void;
+  /** Resolves once the laptop and its surroundings are in the scene. */
+  ready: Promise<void>;
+  dispose(): void;
+};
+
+export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMotion: boolean }): ProductScene {
+  const coarse = window.matchMedia("(pointer: coarse)").matches;
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, coarse ? 1.75 : 2));
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+  // lens glow: only what is brighter than white blooms (the sun, the lit mark, the screen)
+  const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType, samples: Math.min(renderer.capabilities.maxSamples, coarse ? 4 : 8) }));
+  const bloom = new UnrealBloomPass(new THREE.Vector2(2, 2), 0.24, 0.8, 1.2);
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(30, 1, 0.6, 90);
+  composer.addPass(new RenderPass(scene, camera));
+  composer.addPass(bloom);
+  composer.addPass(new OutputPass());
+  const grade = new ShaderPass(GRADE);
+  composer.addPass(grade);
+
+  // the sun: placed where the sun stands in the photo, so the shadow falls the way the light says it should
+  const sun = new THREE.DirectionalLight(0xffc68a, 4.2);
+  sun.castShadow = true;
+  sun.shadow.mapSize.setScalar(coarse ? 1024 : 2048);
+  sun.shadow.camera.left = sun.shadow.camera.bottom = -4;
+  sun.shadow.camera.right = sun.shadow.camera.top = 4;
+  sun.shadow.camera.near = 1;
+  sun.shadow.camera.far = 40;
+  sun.shadow.bias = -0.0004;
+  sun.shadow.normalBias = 0.02;
+  sun.shadow.radius = 6;
+  scene.add(sun, sun.target);
+  // cool sky light from behind, so the side turned away from the sun never goes black
+  const fill = new THREE.DirectionalLight(0xfff4e6, 1.5);
+  fill.position.set(-3, 4, -8);
+  scene.add(fill);
+
+  const skyMat = new THREE.ShaderMaterial({
+    depthTest: false,
+    depthWrite: false,
+    uniforms: { uTime: { value: 0 }, uAspect: { value: 1 }, uCalm: { value: 0 }, uGain: { value: 1 } },
+    vertexShader: "varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 1., 1.); }",
+    fragmentShader: SKY,
+  });
+  const backdrop = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), skyMat);
+  backdrop.frustumCulled = false;
+  backdrop.renderOrder = -10;
+  scene.add(backdrop);
+
+  const markMat = new THREE.MeshStandardMaterial({ color: 0x2c2d31, metalness: 0.6, roughness: 0.32 });
+  const screenMap = screenTexture();
+  // the projects: the current one fills the laptop screen, its neighbours hang out of focus on either side
+  const projects = Array.from({ length: PROJECT_COUNT }, (_, i) => ({ sharp: projectTexture(i, false), soft: projectTexture(i, true) }));
+  const gallery = new THREE.Group();
+  gallery.position.set(0, 1.12, -1.15);
+  scene.add(gallery);
+  const cards = projects.map((pr) => {
+    const card = new THREE.Mesh(new THREE.PlaneGeometry(3.05, 1.9), new THREE.MeshBasicMaterial({ map: pr.soft, transparent: true, opacity: 0, depthWrite: false }));
+    gallery.add(card);
+    return card;
+  });
+
+  const laptop = new THREE.Group();
+  scene.add(laptop);
+  // the mark, built in the model's own units; it is hung on the lid once the model is in
+  const mark = new THREE.Group();
+  const k = MARK_ON_LID / MARK_SIZE;
+  for (const [rx, ry, rw, rh] of MARK_RECTS) {
+    const part = new THREE.Mesh(new THREE.PlaneGeometry(rw * k, rh * k), markMat);
+    part.position.set((rx - MARK_MIN + rw / 2) * k - MARK_ON_LID / 2, MARK_ON_LID / 2 - (ry - MARK_MIN + rh / 2) * k, 0);
+    mark.add(part);
+  }
+  const dot = new THREE.Mesh(new THREE.CircleGeometry(MARK_DOT.r * k, 64), markMat);
+  dot.position.set((MARK_DOT.cx - MARK_MIN) * k - MARK_ON_LID / 2, MARK_ON_LID / 2 - (MARK_DOT.cy - MARK_MIN) * k, 0);
+  mark.add(dot);
+
+  // dust in the low sun
+  const DUST = coarse ? 60 : 140;
+  const dustPos = new Float32Array(DUST * 3);
+  const dustSeed = new Float32Array(DUST);
+  for (let i = 0; i < DUST; i++) {
+    dustPos[i * 3] = (Math.random() - 0.5) * 14;
+    dustPos[i * 3 + 1] = Math.random() * 5 - 1.5;
+    dustPos[i * 3 + 2] = (Math.random() - 0.5) * 14;
+    dustSeed[i] = Math.random();
+  }
+  const dustGeo = new THREE.BufferGeometry();
+  dustGeo.setAttribute("position", new THREE.BufferAttribute(dustPos, 3));
+  const dustMat = new THREE.PointsMaterial({ map: moteTexture(), size: 0.05, transparent: true, depthWrite: false, opacity: 0.6, color: 0xffe2b8 });
+  const dust = new THREE.Points(dustGeo, dustMat);
+  dust.frustumCulled = false;
+  scene.add(dust);
+
+  const lidHinge = new THREE.Group();
+  let screenMat: THREE.MeshStandardMaterial | null = null;
+  const model = new GLTFLoader().loadAsync(MODEL.url).then((gltf) => {
+    const found: THREE.Mesh[] = [];
+    gltf.scene.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) found.push(o as THREE.Mesh);
+    });
+    if (!found.length) throw new Error("laptop model: no meshes found");
+    const holder = new THREE.Group();
+    holder.scale.setScalar(SCALE);
+    holder.position.y = -MODEL.bottom * SCALE;
+    laptop.add(holder);
+    const [hy, hz] = MODEL.hinge;
+    lidHinge.position.set(0, hy, hz);
+    holder.add(lidHinge);
+    const lidParts = new THREE.Group();
+    lidParts.position.set(0, -hy, -hz);
+    lidHinge.add(lidParts);
+
+    for (const mesh of found) {
+      const mat = mesh.material as THREE.MeshPhysicalMaterial;
+      mat.emissiveIntensity = 0; // the painted-in wallpaper no longer glows
+      // the maker's wordmark sits on the lid in every texture (colour, gloss, relief); in each of them,
+      // paint the plain lid surface from just beside it back over it
+      const clean = (tex: THREE.Texture | null) => {
+        if (!tex || tex.userData.cleaned) return tex;
+        const img = tex.image as CanvasImageSource & { width: number; height: number };
+        const c = document.createElement("canvas");
+        c.width = img.width;
+        c.height = img.height;
+        const x = c.getContext("2d")!;
+        x.drawImage(img, 0, 0);
+        const k = c.width / 1024;
+        const [r, g, b] = x.getImageData(Math.round(150 * k), Math.round(195 * k), 1, 1).data;
+        x.fillStyle = `rgb(${r},${g},${b})`;
+        x.fillRect(215 * k, 165 * k, 160 * k, 60 * k);
+        const out = new THREE.CanvasTexture(c);
+        out.flipY = tex.flipY;
+        out.colorSpace = tex.colorSpace;
+        out.wrapS = tex.wrapS;
+        out.wrapT = tex.wrapT;
+        out.channel = tex.channel;
+        out.anisotropy = 8;
+        out.userData.cleaned = true;
+        return out;
+      };
+      mat.map = clean(mat.map);
+      mat.roughnessMap = mat.metalnessMap = clean(mat.roughnessMap);
+      mat.normalMap = clean(mat.normalMap);
+      const geo = mesh.geometry;
+      const pos = geo.attributes.position;
+      const index = geo.index;
+      if (!index) throw new Error("laptop model: expected indexed geometry");
+      // every triangle that reaches above the base belongs to the lid
+      const lid: number[] = [];
+      const base: number[] = [];
+      for (let t = 0; t < index.count; t += 3) {
+        const a = index.getX(t);
+        const b = index.getX(t + 1);
+        const c = index.getX(t + 2);
+        (Math.max(pos.getY(a), pos.getY(b), pos.getY(c)) > 0 ? lid : base).push(a, b, c);
+      }
+      for (const [tris, parent] of [[lid, lidParts], [base, holder]] as const) {
+        if (!tris.length) continue;
+        const part = new THREE.BufferGeometry();
+        for (const name of Object.keys(geo.attributes)) part.setAttribute(name, geo.attributes[name]);
+        part.setIndex(tris);
+        const m = new THREE.Mesh(part, mat);
+        m.castShadow = m.receiveShadow = true;
+        parent.add(m);
+      }
+    }
+
+    // our own screen over the painted one
+    const sc = MODEL.screen;
+    screenMat = new THREE.MeshStandardMaterial({ color: 0x000000, roughness: 0.3, metalness: 0, envMapIntensity: 0.12, emissive: 0xffffff, emissiveMap: screenMap, emissiveIntensity: 0 });
+    const display = new THREE.Mesh(new THREE.PlaneGeometry(sc.w * 2, sc.y1 - sc.y0), screenMat);
+    display.position.set(0, (sc.y0 + sc.y1) / 2, MODEL.lidFront + 0.0015);
+    lidParts.add(display);
+    // the strip under the panel carries the maker's name and a sliver of the old wallpaper: cover it in black glass
+    const chin = new THREE.Mesh(new THREE.PlaneGeometry(sc.w * 2 + 0.03, 0.085), new THREE.MeshStandardMaterial({ color: 0x050506, roughness: 0.3, metalness: 0, envMapIntensity: 0.3 }));
+    chin.position.set(0, sc.y0 - 0.03, MODEL.lidFront + 0.0012);
+    lidParts.add(chin);
+
+    // the mark sits on the outside of the lid, upright when you stand behind the open laptop
+    mark.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, -1)));
+    mark.position.set(0, 0.06, MODEL.lidBack - 0.0015);
+    lidParts.add(mark);
+  });
+
+  const sky = new HDRLoader().setDataType(THREE.FloatType).loadAsync(ENV_URL).then((tex) => {
+    tex.mapping = THREE.EquirectangularReflectionMapping;
+    scene.environment = tex;
+    const found = readSky(tex as unknown as THREE.DataTexture);
+    skyAz = found.azimuth;
+    sunEl = Math.min(0.5, found.elevation + 0.1);
+  });
+  let loaded = false;
+  let skyAz = 0;
+  let sunEl = 0.2;
+  const ready = Promise.all([model, sky]).then(() => {
+    loaded = true;
+  });
+
+  const still = opts.reducedMotion;
+  const state = { p: 0, intro: still ? 1 : 0, px: 0, py: 0, tx: 0, ty: 0, slide: 0, slideTo: 0 };
+  let portrait = false;
+  let lastW = 0;
+  let lastH = 0;
+  let lastT = 0;
+  /** The closest the camera may come on this screen and still keep the whole laptop in frame. */
+  let reach = 1;
+  let macro = 1;
+
+  function fit() {
+    const w = canvas.clientWidth;
+    const h = canvas.clientHeight;
+    if (!w || !h || (w === lastW && h === lastH)) return;
+    lastW = w;
+    lastH = h;
+    renderer.setSize(w, h, false);
+    composer.setPixelRatio(renderer.getPixelRatio());
+    composer.setSize(w, h);
+    camera.aspect = w / h;
+    portrait = camera.aspect < 0.9;
+    camera.fov = portrait ? 38 : 30;
+    camera.updateProjectionMatrix();
+    skyMat.uniforms.uAspect.value = camera.aspect;
+    grade.uniforms.uAspect.value = camera.aspect;
+    const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    reach = 5.3 / (2 * tan * camera.aspect);
+    // the close-up: the mark fills about a third of the narrow side of the screen
+    macro = (MARK_ON_LID * SCALE) / 0.3 / (2 * tan * Math.min(1, camera.aspect));
+  }
+
+  const target = new THREE.Vector3();
+  const orbit = new THREE.Vector3();
+  const look = new THREE.Vector3();
+  const markPos = new THREE.Vector3();
+  const markOut = new THREE.Vector3();
+  const markUp = new THREE.Vector3();
+  const markQ = new THREE.Quaternion();
+  const worldUp = new THREE.Vector3(0, 1, 0);
+  const blend = (a: Shot, b: Shot, t: number): Shot => ({ az: mix(a.az, b.az, t), el: mix(a.el, b.el, t), r: mix(a.r, b.r, t), x: mix(a.x, b.x, t), y: mix(a.y, b.y, t) });
+
+  let raf = 0;
+  const t0 = performance.now();
+  function tick(now: number) {
+    raf = requestAnimationFrame(tick);
+    fit();
+    if (!loaded) {
+      composer.render();
+      return;
+    }
+    const t = (now - t0) / 1000;
+    const idle = still ? 0 : 1;
+    const { p, intro } = state;
+    state.px += (state.tx - state.px) * 0.05;
+    state.py += (state.ty - state.py) * 0.05;
+
+    // Intro: the lid lifts from closed to upright while the camera, which starts square above the mark,
+    // lets go of it and sinks behind the laptop. From there the scroll walks the camera round to the front.
+    const a = glide(0, 1, p);
+    const b = glide(1, 2, p);
+    const lidOpen = mix(mix(0, 97, glide(0.2, 0.95, intro)), 106, a);
+    // the lid stands upright in the model, so 90 degrees open is its rest position
+    lidHinge.rotation.x = THREE.MathUtils.degToRad(90 - lidOpen);
+    laptop.updateMatrixWorld(true);
+    mark.getWorldPosition(markPos);
+    mark.getWorldQuaternion(markQ);
+    markOut.set(0, 0, 1).applyQuaternion(markQ);
+    markUp.set(0, 1, 0).applyQuaternion(markQ);
+
+    const landing: Shot = { az: Math.PI + 0.3, el: 0.07, r: Math.max(12.5, reach * 1.15), x: 0, y: portrait ? 1.3 : 1.25 };
+    // square on, dead centre, close enough that the lid reaches up into the title
+    const front: Shot = { az: 0, el: 0.07, r: Math.max(8.8, reach * 0.94), x: 0, y: portrait ? 1.1 : 0.9 };
+    // a slow walk round to the laptop's side, in closer, with the sun passing behind it on the way
+    const aside: Shot = portrait ? { az: 0.95, el: 0.1, r: reach * 1.05, x: 0, y: -0.75 } : { az: 1.02, el: 0.09, r: 10.8, x: -1.75, y: 1.05 };
+    // features: in close, looking down across the keys, with the laptop to the left of the words
+    const detail: Shot = portrait ? { az: -0.45, el: 0.62, r: reach * 0.7, x: 0, y: -1.1 } : { az: -0.6, el: 0.58, r: 6.4, x: 1.5, y: 0.2 };
+    const c = glide(2, 3, p);
+    const showcase: Shot = { az: 0, el: 0.07, r: Math.max(10.2, reach), x: 0, y: portrait ? 1.0 : 0.95 };
+    const d = glide(3, 4, p);
+    const shot = blend(blend(blend(blend(landing, front, a), aside, b), detail, c), showcase, d);
+    const az = shot.az + state.px * 0.05 + Math.sin(t * 0.22) * 0.008 * idle;
+    const el = Math.min(1.55, shot.el - state.py * 0.035 + Math.sin(t * 0.31) * 0.006 * idle);
+    target.set(shot.x * Math.cos(az), shot.y, -shot.x * Math.sin(az));
+    orbit.set(target.x + Math.sin(az) * Math.cos(el) * shot.r, target.y + Math.sin(el) * shot.r, target.z + Math.cos(az) * Math.cos(el) * shot.r);
+    const free = glide(0.08, 1, intro);
+    camera.position.copy(markPos).addScaledVector(markOut, macro).lerp(orbit, free);
+    camera.up.copy(markUp).lerp(worldUp, glide(0.05, 0.75, intro)).normalize();
+    look.copy(markPos).lerp(target, free);
+    camera.lookAt(look);
+
+    // The sky turns with the story, so the low sun always sits behind the laptop, off to one side:
+    // you look into the light in every chapter, and the shadow swings round as you scroll.
+    const sunAz = mix(mix(SUN_AZIMUTH, Math.PI + 0.62, a), Math.PI + (portrait ? 0.5 : 0.6), b);
+    scene.environmentRotation.y = sunAz - skyAz;
+    sun.position.set(Math.sin(sunAz) * Math.cos(sunEl), Math.sin(sunEl), Math.cos(sunAz) * Math.cos(sunEl)).multiplyScalar(18);
+    fill.position.set(-Math.sin(sunAz) * 8, 4, -Math.cos(sunAz) * 8);
+
+    // it floats: a slow breath up and down and a hint of roll
+    // on the landing it hangs in the air at a slant, like something caught mid-turn; it levels out as the story moves on
+    const slant = 1 - a;
+    laptop.position.y = Math.sin(t * 0.6) * 0.045 * idle;
+    laptop.rotation.set(Math.sin(t * 0.43) * 0.012 * idle - 0.1 * slant, 0.3 * slant, Math.sin(t * 0.37) * 0.01 * idle + 0.13 * slant);
+
+    const lit = smooth(0.7, 0.98, p);
+    // projects: the screen swaps from the mark to the current project, dipping to black in between
+    state.slide += (state.slideTo - state.slide) * 0.075;
+    const current = Math.min(PROJECT_COUNT - 1, Math.max(0, Math.round(state.slide)));
+    const onScreen = p > 3.45 ? projects[current].sharp : screenMap;
+    if (screenMat) {
+      if (screenMat.emissiveMap !== onScreen) screenMat.emissiveMap = onScreen;
+      const swap = 1 - smooth(0, 0.14, Math.abs(p - 3.45));
+      const between = mix(1, smooth(0, 0.35, Math.abs(Math.cos(Math.PI * state.slide))), d);
+      screenMat.emissiveIntensity = lit * mix(0.72, 0.95, d) * (1 - swap) * between;
+    }
+    gallery.visible = d > 0.01;
+    cards.forEach((card, i) => {
+      const off = i - state.slide;
+      const far = Math.abs(off);
+      card.position.set(off * 3.75, 0, -far * 0.6);
+      card.rotation.y = -off * 0.22;
+      (card.material as THREE.MeshBasicMaterial).opacity = d * 0.82 * smooth(0.45, 0.95, far) * (1 - smooth(1.3, 2.2, far));
+    });
+
+    // the look per chapter: moody against the light on the landing, softer and more out of focus behind the text
+    const calm = smooth(0.2, 0.9, p);
+    skyMat.uniforms.uCalm.value = calm;
+    grade.uniforms.uMood.value = 1 - calm;
+    grade.uniforms.uTime.value = still ? 0 : t;
+    skyMat.uniforms.uTime.value = still ? 0 : t;
+    fill.intensity = mix(4.6, 1.5, calm);
+    // a soft bleed of the bright air over the laptop's edges ties the two together
+    bloom.strength = mix(0.2, 0.1, calm);
+    bloom.threshold = mix(2.2, 3.4, calm);
+    dustMat.opacity = 0.6 * (1 - calm);
+    sun.intensity = mix(4.2, 2.1, calm);
+    renderer.toneMappingExposure = mix(mix(0.3, 1.2, smooth(0, 0.7, intro)), 1.1, a);
+    skyMat.uniforms.uGain.value = 1 / renderer.toneMappingExposure;
+
+    const dt = Math.min(0.05, t - lastT);
+    lastT = t;
+    for (let i = 0; i < DUST; i++) {
+      let y = dustPos[i * 3 + 1] + dt * (0.03 + dustSeed[i] * 0.05) * idle;
+      if (y > 3.5) y -= 5;
+      dustPos[i * 3 + 1] = y;
+      dustPos[i * 3] += Math.sin(t * 0.3 + dustSeed[i] * 20) * 0.0007 * idle;
+    }
+    dustGeo.attributes.position.needsUpdate = true;
+
+    composer.render();
+  }
+  raf = requestAnimationFrame(tick);
+
+  return {
+    ready,
+    setProgress(p) {
+      state.p = p;
+    },
+    setIntro(v) {
+      state.intro = v;
+    },
+    setProject(i) {
+      state.slideTo = Math.min(PROJECT_COUNT - 1, Math.max(0, i));
+    },
+    setPointer(x, y) {
+      state.tx = x;
+      state.ty = y;
+    },
+    dispose() {
+      cancelAnimationFrame(raf);
+      scene.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        mesh.geometry?.dispose();
+        const mat = mesh.material as THREE.Material | THREE.Material[] | undefined;
+        (Array.isArray(mat) ? mat : mat ? [mat] : []).forEach((x) => {
+          (x as THREE.MeshBasicMaterial).map?.dispose();
+          x.dispose();
+        });
+      });
+      (scene.environment as THREE.Texture | null)?.dispose();
+      composer.dispose();
+      renderer.dispose();
+    },
+  };
+}

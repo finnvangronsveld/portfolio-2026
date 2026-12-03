@@ -1,0 +1,105 @@
+.root {
+  --ink: #f8f1e6;
+  --progress: 0;
+  --light: 0;
+  --dark: calc(1 - var(--light));
+  --serif: "Zodiak", "Iowan Old Style", Georgia, serif;
+  position: relative;
+  color: var(--ink);
+  font-family: var(--serif);
+}
+
+.header {
+  position: fixed;
+  inset: 0 0 auto 0;
+  z-index: 5;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  padding: max(18px, env(safe-area-inset-top)) clamp(16px, 3vw, 40px) 0;
+  pointer-events: none;
+}
+.mark { width: clamp(30px, 2.6vw, 38px); height: auto; display: block; fill: var(--ink); }
+
+/* progress line, top centre */
+.bar { width: clamp(48px, 5vw, 68px); height: 1px; background: color-mix(in srgb, var(--ink) 28%, transparent); position: relative; }
+.bar::after { content: ""; position: absolute; inset: -0.5px 0; background: var(--ink); transform-origin: left; transform: scaleX(var(--progress)); }
+
+.track { height: 100vh; height: 100svh; overflow: hidden; }
+.stage { position: sticky; top: 0; height: 100vh; height: 100svh; overflow: hidden; background: #fff; isolation: isolate; }
+/* The picture is laid over the page like a slide over paper, so anything placed under it shows through the
+   pale room but is covered by the laptop: that is how the laptop can stand in front of a title. */
+.stage > * { z-index: 2; }
+.stage > .canvas { z-index: 1; mix-blend-mode: multiply; }
+.stage > .under { z-index: 0; color: #17171a; }
+.canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+/* keeps the words readable over the photo: a little darker at the top and bottom, and on the left for the about text */
+.scrim { position: absolute; inset: 0; pointer-events: none; opacity: var(--dark); background: linear-gradient(180deg, rgb(12 9 7 / 0.18), transparent 26%); }
+.vignette { position: absolute; inset: 0; pointer-events: none; opacity: calc(0.15 + var(--dark) * 0.45); background: radial-gradient(120% 100% at 50% 45%, transparent 45%, rgb(6 5 4 / 0.62)); }
+.grain { position: absolute; inset: 0; pointer-events: none; opacity: 0.07; mix-blend-mode: overlay; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); }
+.veil { position: absolute; inset: 0; pointer-events: none; background: #0b0908; }
+/* not on the words that rise out of a clipped line: the clip would cut the shadow into a box */
+.cue, .counter, .eyebrow { text-shadow: 0 1px 24px rgb(12 9 7 / calc(0.45 * var(--dark))); }
+
+.chapter { position: absolute; inset: 0; pointer-events: none; text-align: center; }
+.title {
+  position: absolute; left: 0; right: 0; top: clamp(78px, 13svh, 140px); margin: 0; padding: 0 16px;
+  font-weight: 400; font-size: clamp(40px, 7.6vw, 118px); line-height: 0.96; letter-spacing: -0.04em; text-wrap: balance;
+}
+.title [data-accent], .aboutTitle [data-accent] { font-style: italic; letter-spacing: -0.03em; }
+.sub {
+  position: absolute; left: 0; right: 0; bottom: clamp(92px, 15svh, 160px); margin: 0 auto; padding: 0 16px; max-width: 34em;
+  font-size: clamp(16px, 1.3vw, 20px); line-height: 1.45;
+}
+/* still to be answered by Finn: visibly a placeholder, never invented copy */
+.todo, .facts, .aboutTitle { opacity: 0.72; }
+.todo { font-style: italic; font-size: clamp(14px, 1.1vw, 17px); }
+/* Everything that animates in starts invisible in the stylesheet itself, so a refresh never flashes
+   all chapters at once before the script has taken over. */
+.root [data-word], .root [data-ui], .root [data-cue], .root [data-fade], .root [data-rule] { opacity: 0; }
+.word { display: inline-block; white-space: pre; }
+.rise { display: inline-block; will-change: opacity, filter, transform; }
+
+.counter { position: absolute; left: clamp(16px, 3vw, 40px); bottom: max(20px, env(safe-area-inset-bottom)); margin: 0; display: flex; align-items: center; gap: 10px; font-size: 12px; letter-spacing: 0.14em; font-variant-numeric: tabular-nums; }
+.counter i { width: 28px; height: 1px; background: color-mix(in srgb, var(--ink) 40%, transparent); }
+.counter span:last-child { opacity: 0.5; }
+
+/* about: text on the left, laptop steps to the right. On a phone: laptop up, text below. */
+.about { text-align: left; display: grid; align-items: center; padding: 0 clamp(16px, 7vw, 120px); }
+.aboutText { max-width: min(30em, 42vw); }
+.eyebrow { margin: 0 0 18px; font-size: 13px; letter-spacing: 0.16em; text-transform: uppercase; }
+.aboutTitle { margin: 0; font-weight: 400; font-style: italic; font-size: clamp(28px, 3.4vw, 54px); line-height: 1.05; letter-spacing: -0.03em; text-wrap: balance; }
+.rule { display: block; height: 1px; margin: clamp(20px, 3vh, 36px) 0; background: color-mix(in srgb, var(--ink) 35%, transparent); transform-origin: left; }
+.facts { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; font-style: italic; font-size: clamp(15px, 1.2vw, 18px); line-height: 1.4; }
+
+.credit { position: absolute; right: clamp(16px, 3vw, 40px); bottom: max(14px, env(safe-area-inset-bottom)); margin: 0; font-size: 10px; letter-spacing: 0.02em; opacity: calc(max(0, var(--progress) * 4 - 3) * 0.45); max-width: 52vw; text-align: right; }
+
+.cue {
+  position: absolute; left: 50%; bottom: max(22px, env(safe-area-inset-bottom)); transform: translateX(-50%);
+  display: grid; justify-items: center; gap: 8px; font-size: 11px; letter-spacing: 0.2em; text-transform: uppercase;
+}
+.cue i { width: 1px; height: 30px; background: color-mix(in srgb, var(--ink) 25%, transparent); position: relative; overflow: hidden; }
+.cue i::after { content: ""; position: absolute; left: 0; top: 0; width: 100%; height: 40%; background: var(--ink); animation: cue 2.2s cubic-bezier(0.65, 0, 0.35, 1) infinite; }
+@keyframes cue { 0% { transform: translateY(-110%); } 100% { transform: translateY(280%); } }
+
+/* projects: a small heading above the laptop, and under it the project's name between two arrows */
+.projects .eyebrow { position: absolute; left: 0; right: 0; top: clamp(84px, 13svh, 130px); margin: 0; text-align: center; }
+.projectBar { position: absolute; left: 0; right: 0; bottom: clamp(70px, 11svh, 120px); display: flex; align-items: center; justify-content: center; gap: clamp(12px, 2vw, 28px); padding: 0 16px; }
+.projectName { margin: 0; text-align: center; }
+.arrow { pointer-events: auto; appearance: none; width: 44px; height: 44px; flex: none; border-radius: 50%; border: 1px solid color-mix(in srgb, var(--ink) 30%, transparent); background: transparent; color: var(--ink); font: 400 18px/1 var(--serif); cursor: pointer; transition: background-color 0.3s ease, color 0.3s ease; }
+.arrow:hover { background: var(--ink); color: #f4f1ea; }
+.arrow:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+
+/* features: the words sit on the right, the close-up of the laptop on the left */
+.features { justify-items: end; }
+
+@media (max-aspect-ratio: 9/10) {
+  .features { justify-items: start; }
+  .about { align-items: end; padding-bottom: clamp(104px, 15svh, 140px); }
+  .aboutText { max-width: none; }
+  .aboutTitle { font-size: clamp(26px, 7.4vw, 40px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cue i::after { animation: none; }
+}
