@@ -11,21 +11,20 @@ import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 const W = 3.2;
 
 /**
- * Facts measured from the downloaded model, in its own units (metres).
- * "Modern Slim Laptop" by Blaž Mraz (Mraz3D), CC BY. Unbranded, and its lid is a node of its own that turns
- * on the hinge line: lid-local y runs from the hinge to the top edge, +z is the screen side, -z the outside.
- * The model's own screen sits inside a wide bezel, so it is hidden and ours is laid almost edge to edge.
+ * Facts measured from the downloaded model. "Laptop (Dell XPS)" by LagzDesign, CC BY. In the file the
+ * laptop's front points along +x and its width runs along z. The lid is a node of its own, stretched
+ * (2, 2, 2.914), that turns around z on the hinge line; in lid space x runs from the hinge to the top
+ * edge and +y is the outside. The screen is a mesh of its own, so only its picture is swapped.
  */
 const MODEL = {
-  url: "/lab/product/laptop.glb",
-  width: 0.3395,
-  lid: "Screen_Frame",
-  screen: "Screen_Screen_0",
-  lidLength: 0.244,
-  /** z of the lid's outer face, in lid space */
-  lidBack: -0.00428,
-  /** our panel on the inside of the lid: half width, and from/to along the lid */
-  panel: { w: 0.1642, y0: 0.011, y1: 0.2385 },
+  url: "/lab/product/xps.glb",
+  width: 5.83,
+  lid: "Plane001_1",
+  screen: "Object_12",
+  /** lid space: the outside face, the middle of the lid (x, z), and the lid node's stretch */
+  lidBack: 0.036,
+  lidMid: [1.0, 0.79] as const,
+  stretch: [2, 2.914] as const,
 };
 const SCALE = W / MODEL.width;
 /** Real sunset, shot near Kloppenheim: "Kloppenheim 06" from Poly Haven, CC0. */
@@ -43,8 +42,8 @@ const MARK_RECTS: [number, number, number, number][] = [
 const MARK_DOT = { cx: 7506.25, cy: 7494.33, r: 1501.02 };
 const MARK_MIN = 999.41;
 const MARK_SIZE = 8000.54;
-/** Size of the mark on the lid, in model units (the lid is 0.34 wide). */
-const MARK_ON_LID = 0.034;
+/** Size of the mark on the lid, in model units (the lid is 5.83 wide). */
+const MARK_ON_LID = 0.56;
 
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
 const smooth = (a: number, b: number, x: number) => {
@@ -327,7 +326,7 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
   titleTex.anisotropy = 8;
   const titleMat = new THREE.MeshBasicMaterial({ map: titleTex, transparent: true, opacity: 0, depthWrite: false });
   const backTitle = new THREE.Mesh(new THREE.PlaneGeometry(4, 1), titleMat);
-  backTitle.position.set(0, 2.68, -2.4);
+  backTitle.position.set(0, 2.42, -2.4);
   scene.add(backTitle);
   const drawTitle = () => {
     const x = titleCanvas.getContext("2d")!;
@@ -399,25 +398,31 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
   const model = new GLTFLoader().loadAsync(MODEL.url).then((gltf) => {
     const root = gltf.scene;
     const lidNode = root.getObjectByName(MODEL.lid);
-    const ownScreen = root.getObjectByName(MODEL.screen);
-    if (!lidNode) throw new Error("laptop model: expected parts not found");
-    // closed = the lid lies forward over the keys; lid-local y then points to the front
+    const panel = root.getObjectByName(MODEL.screen) as THREE.Mesh | undefined;
+    if (!lidNode || !panel?.isMesh) throw new Error("laptop model: expected parts not found");
+    // closed = the lid lies forward over the keys
     setLid = (degrees) => {
-      lidNode.rotation.x = Math.PI - THREE.MathUtils.degToRad(degrees);
+      lidNode.rotation.set(0, 0, THREE.MathUtils.degToRad(degrees));
     };
-    if (ownScreen) ownScreen.visible = false;
 
-    // our own screen, almost edge to edge, over the model's bezel
-    const pn = MODEL.panel;
-    lidNode.add(new THREE.Mesh(new THREE.PlaneGeometry(pn.w * 2 + 0.004, MODEL.lidLength - 0.004), new THREE.MeshStandardMaterial({ color: 0x050506, roughness: 0.25, metalness: 0, envMapIntensity: 0.3 })).translateY(MODEL.lidLength / 2).translateZ(0.0004));
+    // the model's own screen keeps its shape and thin bezel; only the picture on it becomes ours
     screenMat = new THREE.MeshStandardMaterial({ color: 0x000000, roughness: 0.3, metalness: 0, envMapIntensity: 0.12, emissive: 0xffffff, emissiveMap: screenMap, emissiveIntensity: 0 });
-    const display = new THREE.Mesh(new THREE.PlaneGeometry(pn.w * 2, pn.y1 - pn.y0), screenMat);
-    display.position.set(0, (pn.y0 + pn.y1) / 2, 0.0008);
-    lidNode.add(display);
+    // this panel's texture coordinates run right to left, so every picture shown on it is mirrored back
+    for (const tex of [screenMap, ...projects.map((pr) => pr.sharp)]) {
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.repeat.x = -1;
+      tex.offset.x = 1;
+    }
+    screenMat.side = THREE.DoubleSide;
+    panel.material = screenMat;
+    // the panel sits a hair behind the lid's inner skin in this file; bring it just in front
+    panel.position.y -= 0.0275;
 
-    // the mark sits on the outside of the lid, upright when you stand behind the open laptop
-    mark.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, -1)));
-    mark.position.set(0, MODEL.lidLength / 2, MODEL.lidBack - 0.0003);
+    // the mark on the outside of the lid, upright when you stand behind the open laptop; the lid node is
+    // stretched unevenly, so the mark is squeezed back by the same amounts
+    mark.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, 1), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0)));
+    mark.scale.set(1 / MODEL.stretch[1], 1 / MODEL.stretch[0], 1);
+    mark.position.set(MODEL.lidMid[0], MODEL.lidBack + 0.0015, MODEL.lidMid[1]);
     lidNode.add(mark);
 
     root.traverse((o) => {
@@ -426,8 +431,12 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
       mesh.castShadow = true;
       mesh.receiveShadow = true;
     });
-    root.scale.setScalar(SCALE);
-    laptop.add(root);
+    // turn the laptop so its front faces the viewer's side of the scene
+    const holder = new THREE.Group();
+    holder.add(root);
+    holder.rotation.y = -Math.PI / 2;
+    holder.scale.setScalar(SCALE);
+    laptop.add(holder);
   });
 
   const sky = new HDRLoader().setDataType(THREE.FloatType).loadAsync(ENV_URL).then((tex) => {
@@ -569,7 +578,7 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
     // the look per chapter: moody against the light on the landing, softer and more out of focus behind the text
     const calm = smooth(0.2, 0.9, p);
     titleMat.opacity = smooth(0.6, 1, p) * (1 - smooth(1, 1.35, p));
-    backTitle.position.y = 2.68 + (1 - smooth(0.55, 1, p)) * 0.25;
+    backTitle.position.y = 2.42 + (1 - smooth(0.55, 1, p)) * 0.25;
     backTitle.scale.setScalar(portrait ? 0.62 : 1);
     skyMat.uniforms.uCalm.value = calm;
     // from the third chapter on: about is blue, features green, projects lilac, blending as you move
