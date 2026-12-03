@@ -153,7 +153,9 @@ function moteTexture() {
 const SKY = /* glsl */ `
 precision highp float;
 varying vec2 vUv;
-uniform float uTime, uAspect, uCalm, uGain;
+uniform float uTime, uAspect, uCalm, uGain, uFloodOn;
+uniform vec2 uFloodAt;
+uniform vec3 uFlood;
 float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float noise(float x){ float i = floor(x), f = fract(x); f = f*f*(3.-2.*f); return mix(hash(vec2(i, 3.)), hash(vec2(i+1., 3.)), f); }
 vec3 pre(vec3 c){ c = pow(c, vec3(2.2)); return c / max(vec3(0.02), 1.02 - c) * 0.62 * uGain; }
@@ -170,6 +172,9 @@ void main(){
   float reach = smoothstep(2.3, .25, length(d)) * smoothstep(-.75, .1, ang) * smoothstep(1.25, .25, ang);
   sky += vec3(1., .93, .78) * bands * reach * .12;
   vec3 room = vec3(.925, .915, .895) - dot(p, p) * .035;
+  // a coloured floodlight on the wall behind the laptop, a different tint in every chapter
+  vec2 f = (p - uFloodAt) / vec2(1.25, .95);
+  room = mix(room, uFlood, (exp(-dot(f, f) * 2.2) * .6 + exp(-dot(f, f) * .5) * .2) * uFloodOn);
   gl_FragColor = vec4(pre(mix(sky, room, uCalm)), 1.);
 }`;
 
@@ -190,7 +195,7 @@ const GRADE = {
     void main(){
       vec2 p = (vUv - .5) * vec2(uAspect, 1.);
       float edge = dot(p, p);
-      vec2 fringe = (vUv - .5) * edge * .006;
+      vec2 fringe = (vUv - .5) * edge * .002;
       vec3 c = vec3(texture2D(tDiffuse, vUv + fringe).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv - fringe).b);
       c = mix(c, c * c * (3. - 2. * c), .28);
       float l = dot(c, vec3(.2126, .7152, .0722));
@@ -260,7 +265,8 @@ export type ProductScene = {
 export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMotion: boolean }): ProductScene {
   const coarse = window.matchMedia("(pointer: coarse)").matches;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, coarse ? 1.75 : 2));
+  // a little more than the screen needs, so thin edges and highlights on the laptop stay as crisp as the type
+  renderer.setPixelRatio(coarse ? Math.min(window.devicePixelRatio, 2) : Math.min(Math.max(window.devicePixelRatio, 1) * 1.4, 2.6));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -297,7 +303,7 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
   const skyMat = new THREE.ShaderMaterial({
     depthTest: false,
     depthWrite: false,
-    uniforms: { uTime: { value: 0 }, uAspect: { value: 1 }, uCalm: { value: 0 }, uGain: { value: 1 } },
+    uniforms: { uTime: { value: 0 }, uAspect: { value: 1 }, uCalm: { value: 0 }, uGain: { value: 1 }, uFloodOn: { value: 0 }, uFloodAt: { value: new THREE.Vector2() }, uFlood: { value: new THREE.Vector3(1, 1, 1) } },
     vertexShader: "varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 1., 1.); }",
     fragmentShader: SKY,
   });
@@ -305,6 +311,46 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
   backdrop.frustumCulled = false;
   backdrop.renderOrder = -10;
   scene.add(backdrop);
+
+  // the same floodlight as a real lamp behind the laptop, so its colour also catches the edges of the metal
+  const flood = new THREE.PointLight(0xffffff, 0, 14, 1.6);
+  flood.position.set(0, 2.2, -4.5);
+  scene.add(flood);
+  const FLOODS = [new THREE.Vector3(0.66, 0.78, 0.93), new THREE.Vector3(0.74, 0.9, 0.72), new THREE.Vector3(0.82, 0.76, 0.95)];
+  const floodNow = new THREE.Vector3();
+  const floodAt = new THREE.Vector3();
+
+  // "Meet Finn" lives in the scene itself, standing behind the laptop, so the lid really passes in front of it
+  const titleCanvas = document.createElement("canvas");
+  titleCanvas.width = 2048;
+  titleCanvas.height = 512;
+  const titleTex = new THREE.CanvasTexture(titleCanvas);
+  titleTex.colorSpace = THREE.SRGBColorSpace;
+  titleTex.anisotropy = 8;
+  const titleMat = new THREE.MeshBasicMaterial({ map: titleTex, transparent: true, opacity: 0, depthWrite: false });
+  const backTitle = new THREE.Mesh(new THREE.PlaneGeometry(4, 1), titleMat);
+  backTitle.position.set(0, 2.5, -2.4);
+  scene.add(backTitle);
+  const drawTitle = () => {
+    const x = titleCanvas.getContext("2d")!;
+    x.clearRect(0, 0, 2048, 512);
+    x.fillStyle = "#101012";
+    x.textBaseline = "alphabetic";
+    const upright = '400 330px "Zodiak", Georgia, serif';
+    const slanted = 'italic 400 330px "Zodiak", Georgia, serif';
+    x.font = upright;
+    const w1 = x.measureText("Meet ").width;
+    x.font = slanted;
+    const w2 = x.measureText("Finn").width;
+    const left = (2048 - w1 - w2) / 2;
+    x.font = upright;
+    x.fillText("Meet ", left, 370);
+    x.font = slanted;
+    x.fillText("Finn", left + w1, 370);
+    titleTex.needsUpdate = true;
+  };
+  drawTitle();
+  document.fonts.load('400 40px "Zodiak"').then(() => document.fonts.load('italic 400 40px "Zodiak"')).then(drawTitle, () => {});
 
   const markMat = new THREE.MeshStandardMaterial({ color: 0x2c2d31, metalness: 0.6, roughness: 0.32 });
   const screenMap = screenTexture();
@@ -427,11 +473,11 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
     const sc = MODEL.screen;
     screenMat = new THREE.MeshStandardMaterial({ color: 0x000000, roughness: 0.3, metalness: 0, envMapIntensity: 0.12, emissive: 0xffffff, emissiveMap: screenMap, emissiveIntensity: 0 });
     const display = new THREE.Mesh(new THREE.PlaneGeometry(sc.w * 2, sc.y1 - sc.y0), screenMat);
-    display.position.set(0, (sc.y0 + sc.y1) / 2, MODEL.lidFront + 0.0015);
+    display.position.set(0, (sc.y0 + sc.y1) / 2, MODEL.lidFront + 0.003);
     lidParts.add(display);
     // the strip under the panel carries the maker's name and a sliver of the old wallpaper: cover it in black glass
     const chin = new THREE.Mesh(new THREE.PlaneGeometry(sc.w * 2 + 0.03, 0.085), new THREE.MeshStandardMaterial({ color: 0x050506, roughness: 0.3, metalness: 0, envMapIntensity: 0.3 }));
-    chin.position.set(0, sc.y0 - 0.03, MODEL.lidFront + 0.0012);
+    chin.position.set(0, sc.y0 - 0.03, MODEL.lidFront + 0.005);
     lidParts.add(chin);
 
     // the mark sits on the outside of the lid, upright when you stand behind the open laptop
@@ -525,13 +571,13 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
 
     const landing: Shot = { az: Math.PI + 0.3, el: 0.07, r: Math.max(12.5, reach * 1.15), x: 0, y: portrait ? 1.3 : 1.25 };
     // square on, dead centre, close enough that the lid reaches up into the title
-    const front: Shot = { az: 0, el: 0.07, r: Math.max(8.8, reach * 0.94), x: 0, y: portrait ? 1.1 : 0.9 };
+    const front: Shot = { az: 0, el: 0.07, r: Math.max(8.8, reach * 0.94), x: 0, y: portrait ? 1.0 : 0.7 };
     // a slow walk round to the laptop's side, in closer, with the sun passing behind it on the way
     const aside: Shot = portrait ? { az: 0.95, el: 0.1, r: reach * 1.05, x: 0, y: -0.75 } : { az: 1.02, el: 0.09, r: 10.8, x: -1.75, y: 1.05 };
     // features: in close, looking down across the keys, with the laptop to the left of the words
     const detail: Shot = portrait ? { az: -0.45, el: 0.62, r: reach * 0.7, x: 0, y: -1.1 } : { az: -0.6, el: 0.58, r: 6.4, x: 1.5, y: 0.2 };
     const c = glide(2, 3, p);
-    const showcase: Shot = { az: 0, el: 0.07, r: Math.max(10.2, reach), x: 0, y: portrait ? 1.0 : 0.95 };
+    const showcase: Shot = { az: 0, el: 0.08, r: Math.max(9.4, reach * 0.98), x: 0, y: portrait ? 1.75 : 1.85 };
     const d = glide(3, 4, p);
     const shot = blend(blend(blend(blend(landing, front, a), aside, b), detail, c), showcase, d);
     const az = shot.az + state.px * 0.05 + Math.sin(t * 0.22) * 0.008 * idle;
@@ -579,7 +625,21 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
 
     // the look per chapter: moody against the light on the landing, softer and more out of focus behind the text
     const calm = smooth(0.2, 0.9, p);
+    titleMat.opacity = smooth(0.6, 1, p) * (1 - smooth(1, 1.35, p));
+    backTitle.position.y = 2.5 + (1 - smooth(0.55, 1, p)) * 0.25;
+    backTitle.scale.setScalar(portrait ? 0.62 : 1);
     skyMat.uniforms.uCalm.value = calm;
+    // from the third chapter on: about is blue, features green, projects lilac, blending as you move
+    const fl = Math.min(FLOODS.length - 1, Math.max(0, p - 2));
+    const fi = Math.min(FLOODS.length - 2, Math.floor(fl));
+    floodNow.copy(FLOODS[fi]).lerp(FLOODS[fi + 1], smooth(0, 1, fl - fi));
+    const floodOn = smooth(1.35, 2, p);
+    floodAt.set(0, 1.1, 0).applyMatrix4(laptop.matrixWorld).project(camera);
+    skyMat.uniforms.uFlood.value.copy(floodNow);
+    skyMat.uniforms.uFloodOn.value = floodOn;
+    skyMat.uniforms.uFloodAt.value.set(floodAt.x * 0.5 * camera.aspect, floodAt.y * 0.5);
+    flood.color.setRGB(floodNow.x, floodNow.y, floodNow.z, THREE.SRGBColorSpace);
+    flood.intensity = floodOn * 5;
     grade.uniforms.uMood.value = 1 - calm;
     grade.uniforms.uTime.value = still ? 0 : t;
     skyMat.uniforms.uTime.value = still ? 0 : t;

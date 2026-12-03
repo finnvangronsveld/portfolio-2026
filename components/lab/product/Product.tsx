@@ -90,45 +90,54 @@ export default function Product() {
       };
       apply();
 
-      // one scroll, swipe or key press = one chapter: the story glides to the next keyframe by itself
+      // one scroll, swipe or key press = one step: the story glides to the next keyframe by itself.
+      // Inside the projects chapter a step first walks through the projects, then moves on.
       let index = 0;
+      let project = 0;
       let busy = true;
-      const go = (dir: number) => {
-        const next = gsap.utils.clamp(0, CHAPTERS.length - 1, index + dir);
+      const nav = q("[data-nav]");
+      const goTo = (target: number) => {
+        const next = gsap.utils.clamp(0, CHAPTERS.length - 1, target);
         if (busy || next === index) return;
         busy = true;
         hide(index);
         gsap.to(q("[data-cue]"), { opacity: next === 0 ? 1 : 0, duration: 0.6 });
+        gsap.to(nav, { autoAlpha: next === 0 ? 0 : 1, y: next === 0 ? -12 : 0, duration: 0.8, ease: "sine.out" });
+        gsap.to(q("[data-bar]"), { opacity: next === 0 ? 1 : 0, duration: 0.5 });
+        q("[data-go]").forEach((b, i) => b.toggleAttribute("data-active", i === next));
+        const distance = Math.abs(next - index);
         index = next;
         const counter = q("[data-counter]")[0];
         if (counter) counter.textContent = `0${index + 1}`;
         // one ease only: the camera path already eases itself, so the clock runs almost evenly
-        const travel = reduced ? 0.01 : 2;
+        const travel = reduced ? 0.01 : Math.min(3.2, 1.5 + distance * 0.5);
         gsap.to(story, { p: index, duration: travel, ease: "power1.inOut", onUpdate: apply, onComplete: () => { busy = false; } });
         show(index, travel * 0.5);
       };
-      // inside the projects chapter, left/right flips through the carousel
-      let project = 0;
-      const flip = (dir: number) => {
-        if (CHAPTERS[index] !== "projects") return;
-        const next = gsap.utils.clamp(0, PROJECT_COUNT - 1, project + dir);
-        if (next === project) return;
+      const flipTo = (next: number) => {
         project = next;
         scene.setProject(project);
-        const caption = q("[data-project]");
-        gsap.to(caption, { opacity: 0, filter: blur(10), duration: 0.3, onComplete: () => {
-          q("[data-project-n]")[0].textContent = `0${project + 1}`;
-          gsap.to(caption, { opacity: 1, filter: "blur(0px)", duration: 0.7, ease: "sine.out" });
+        busy = true;
+        const info = q("[data-project]");
+        gsap.to(info, { opacity: 0, filter: blur(10), y: reduced ? 0 : -8, duration: 0.3, onComplete: () => {
+          q("[data-project-n]").forEach((n) => (n.textContent = `0${project + 1}`));
+          gsap.fromTo(info, { y: reduced ? 0 : 8 }, { opacity: 1, filter: "blur(0px)", y: 0, duration: 0.7, ease: "sine.out", stagger: 0.08 });
         } });
+        gsap.delayedCall(reduced ? 0.05 : 0.9, () => { busy = false; });
       };
-      q("[data-prev]")[0]?.addEventListener("click", () => flip(-1));
-      q("[data-next]")[0]?.addEventListener("click", () => flip(1));
-      Observer.create({ target: window, type: "wheel,touch", wheelSpeed: -1, tolerance: 14, preventDefault: true, lockAxis: true, onDown: () => go(-1), onUp: () => go(1), onLeft: () => flip(1), onRight: () => flip(-1) });
+      const step = (dir: number) => {
+        if (busy) return;
+        if (CHAPTERS[index] === "projects") {
+          const next = project + dir;
+          if (next >= 0 && next < PROJECT_COUNT) return flipTo(next);
+        }
+        goTo(index + dir);
+      };
+      q("[data-go]").forEach((b, i) => b.addEventListener("click", () => goTo(i)));
+      Observer.create({ target: window, type: "wheel,touch", wheelSpeed: -1, tolerance: 14, preventDefault: true, lockAxis: true, onDown: () => step(-1), onUp: () => step(1), onLeft: () => step(1), onRight: () => step(-1) });
       onKey = (e) => {
-        if (["ArrowDown", "PageDown", " "].includes(e.key)) go(1);
-        else if (["ArrowUp", "PageUp"].includes(e.key)) go(-1);
-        else if (e.key === "ArrowRight") flip(1);
-        else if (e.key === "ArrowLeft") flip(-1);
+        if (["ArrowDown", "PageDown", " ", "ArrowRight"].includes(e.key)) step(1);
+        else if (["ArrowUp", "PageUp", "ArrowLeft"].includes(e.key)) step(-1);
       };
       window.addEventListener("keydown", onKey);
 
@@ -171,7 +180,7 @@ export default function Product() {
         <div data-ui>
           <Mark />
         </div>
-        <div className={s.bar} data-ui aria-hidden="true" />
+        <div className={s.bar} data-ui data-bar aria-hidden="true" />
         <span />
       </header>
 
@@ -190,8 +199,9 @@ export default function Product() {
             </p>
           </section>
 
-          <section className={`${s.chapter} ${s.under}`} data-chapter="meet">
-            <h2 className={s.title}>
+          <section className={s.chapter} data-chapter="meet">
+            {/* the visible title is drawn inside the 3D scene, behind the laptop; this one is for screen readers */}
+            <h2 className={s.srOnly}>
               <Words text="Meet Finn" accent="Finn" />
             </h2>
             <p className={`${s.sub} ${s.todo}`}>
@@ -246,23 +256,37 @@ export default function Product() {
           </section>
 
           <section className={`${s.chapter} ${s.projects}`} data-chapter="projects">
-            <p className={s.eyebrow}>
-              <Words text="Projects" />
-            </p>
-            <div className={s.projectBar}>
-              <button type="button" className={s.arrow} data-fade data-prev aria-label="Previous project">
-                &larr;
-              </button>
-              <p className={`${s.projectName} ${s.todo}`} data-project>
-                <span data-word>
-                  [ project <span data-project-n>01</span>: name, your role, result? ]
-                </span>
+            <div className={s.projectInfo}>
+              <p className={s.eyebrow}>
+                <Words text="Projects" />
               </p>
-              <button type="button" className={s.arrow} data-fade data-next aria-label="Next project">
-                &rarr;
-              </button>
+              <h2 className={`${s.aboutTitle} ${s.projectTitle}`} data-project>
+                <span data-word>
+                  [ project <span data-project-n>01</span>: name? ]
+                </span>
+              </h2>
+              <p className={`${s.projectMeta} ${s.todo}`} data-project>
+                <span data-word>[ your role &middot; what it achieved &middot; link? ]</span>
+              </p>
+              <p className={s.projectCount} data-fade>
+                <span data-project-n>01</span> / 0{PROJECT_COUNT}
+              </p>
             </div>
           </section>
+
+          <nav className={s.nav} data-nav aria-label="Chapters">
+            {["Home", "Meet", "About", "Features", "Projects"].map((label) => (
+              <button key={label} type="button" data-go>
+                {label}
+              </button>
+            ))}
+          </nav>
+          <svg className={s.defs} aria-hidden="true">
+            <filter id="product-glass" x="-10%" y="-40%" width="120%" height="180%">
+              <feTurbulence type="fractalNoise" baseFrequency="0.012 0.03" numOctaves="2" seed="7" result="n" />
+              <feDisplacementMap in="SourceGraphic" in2="n" scale="26" xChannelSelector="R" yChannelSelector="G" />
+            </filter>
+          </svg>
 
           <p className={s.counter} data-ui aria-hidden="true">
             <span data-counter>01</span>
