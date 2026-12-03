@@ -531,33 +531,32 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
     mark.position.set(MODEL.lidMid[0], MODEL.lidBack + 0.0015, MODEL.lidMid[1]);
     lidNode.add(mark);
 
-    // The file's surfaces are flat colours. Give them what the real thing is made of: brushed aluminium
-    // for the shell, woven carbon for the palm rest, soft-touch keys, black glass around the screen.
+    // The file's surfaces are flat colours. They keep exactly those colours; they only gain the feel of
+    // what the real thing is made of: fine brushed streaks in the metal shell, a woven relief in the dark
+    // palm rest. The textures vary the gloss around the original value instead of replacing it.
     const brushed = brushedTexture();
     const weave = weaveTexture();
-    const made: Record<string, THREE.Material> = {
-      // not fully metallic: a pure mirror-metal lid turns black whenever it faces the dark side of the sky
-      color: new THREE.MeshPhysicalMaterial({ color: 0xcfd2d6, metalness: 0.5, roughness: 0.7, roughnessMap: brushed, bumpMap: brushed, bumpScale: 0.35, clearcoat: 0.3, clearcoatRoughness: 0.35 }),
-      dark: new THREE.MeshPhysicalMaterial({ color: 0x17181b, metalness: 0.1, roughness: 0.7, roughnessMap: weave, bumpMap: weave, bumpScale: 0.6, clearcoat: 0.6, clearcoatRoughness: 0.28 }),
-      border: new THREE.MeshPhysicalMaterial({ color: 0x050506, metalness: 0, roughness: 0.2, clearcoat: 1, clearcoatRoughness: 0.08 }),
-      material: new THREE.MeshPhysicalMaterial({ color: 0x1b1c20, metalness: 0, roughness: 0.16, clearcoat: 1, clearcoatRoughness: 0.1 }),
-    };
-    // several faces in this file are modelled inside out (the lid's back plate among them), so draw both sides
-    for (const m of Object.values(made)) m.side = THREE.DoubleSide;
-    made["color.001"] = made.color;
-    made.screen_border = made.border;
+    const touched = new Set<THREE.Material>();
     root.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh) return;
       mesh.castShadow = true;
       mesh.receiveShadow = true;
-      const old = mesh.material as THREE.MeshStandardMaterial;
-      if (mesh !== panel && made[old.name]) mesh.material = made[old.name];
-      else if (old.name === "keyboard") {
-        old.roughness = 0.5;
-        old.metalness = 0;
-        old.envMapIntensity = 0.7;
+      const mat = mesh.material as THREE.MeshStandardMaterial;
+      if (mesh === panel || touched.has(mat)) return;
+      touched.add(mat);
+      if (mat.name === "color" || mat.name === "color.001") {
+        mat.roughnessMap = brushed;
+        mat.roughness = Math.min(1, mat.roughness / 0.6);
+        mat.bumpMap = brushed;
+        mat.bumpScale = 0.3;
+      } else if (mat.name === "dark") {
+        mat.bumpMap = weave;
+        mat.bumpScale = 0.5;
+        mat.roughnessMap = weave;
+        mat.roughness = 0.45;
       }
+      mat.needsUpdate = true;
     });
     // turn the laptop so its front faces the viewer's side of the scene
     const holder = new THREE.Group();
