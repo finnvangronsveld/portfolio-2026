@@ -542,6 +542,8 @@ void main(){
   vec3 tint = mix(uFlood, vec3(1., .99, .97), smoothstep(.4, 1., cone) * .6);
   room *= 1. - .17 * uFloodOn * (1. - halo * .7);
   room = mix(room, tint, amt);
+  // the landing's shafts of light carry on in the room, faint and in the lamp's colour
+  room = mix(room, mix(uFlood, vec3(1.), .25), bands * reach * .8 * uFloodOn);
   gl_FragColor = vec4(pre(mix(sky, room, uCalm)), 1.);
 }`;
 
@@ -1090,7 +1092,7 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
     bloom.threshold = mix(2.2, 3.4, calm);
     dustMat.opacity = 0.6 * (1 - calm);
     sun.intensity = mix(4.2, 2.1, calm);
-    renderer.toneMappingExposure = mix(mix(0.3, 1.2, smooth(0, 0.7, intro)), 1.1, a);
+    renderer.toneMappingExposure = mix(1.2, 1.1, a);
     skyMat.uniforms.uGain.value = 1 / renderer.toneMappingExposure;
 
     const dt = Math.min(0.05, t - lastT);

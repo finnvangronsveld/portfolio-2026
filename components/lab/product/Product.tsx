@@ -77,6 +77,7 @@ export default function Product() {
 
     const CHAPTERS = ["landing", "meet", "about", "features", "projects", "timeline"];
     let onKey: ((e: KeyboardEvent) => void) | undefined;
+    let unwatch: (() => void) | undefined;
 
     const ctx = gsap.context(() => {
       const q = gsap.utils.selector(el);
@@ -100,7 +101,7 @@ export default function Product() {
         gsap.set(extras(i), { opacity: 0 });
       });
       gsap.set(q("[data-rule]"), { scaleX: 0 });
-      document.body.style.background = "#0b0908";
+      document.body.style.background = "#cfcecb";
 
       const inkAt = gsap.utils.interpolate("#fbf6ec", "#17171a");
       const story = { p: 0 };
@@ -120,25 +121,46 @@ export default function Product() {
       let project = 0;
       let busy = true;
       const nav = q("[data-nav]");
-      const goTo = (target: number) => {
-        const next = gsap.utils.clamp(0, CHAPTERS.length - 1, target);
-        if (busy || next === index) return;
-        busy = true;
-        hide(index);
+      let skipIntro: (() => void) | undefined;
+      const chrome = (next: number) => {
         gsap.to(q("[data-cue]"), { opacity: next === 0 ? 1 : 0, duration: 0.6 });
         gsap.to(nav, { autoAlpha: next === 0 ? 0 : 1, y: next === 0 ? -12 : 0, duration: 0.8, ease: "sine.out" });
         gsap.to(q("[data-bar]"), { opacity: next === 0 ? 1 : 0, duration: 0.5 });
         q("[data-go]").forEach((b, i) => b.toggleAttribute("data-active", i === next));
         q("[data-chapter]").forEach((c, i) => c.toggleAttribute("data-current", i === next));
         el.toggleAttribute("data-past", next !== 0);
+        el.toggleAttribute("data-end", next === CHAPTERS.length - 1);
+        const counter = q("[data-counter]")[0];
+        if (counter) counter.textContent = `0${next + 1}`;
+      };
+      const goTo = (target: number) => {
+        const next = gsap.utils.clamp(0, CHAPTERS.length - 1, target);
+        if (busy || next === index) return;
+        busy = true;
+        hide(index);
+        chrome(next);
         const distance = Math.abs(next - index);
         index = next;
-        const counter = q("[data-counter]")[0];
-        if (counter) counter.textContent = `0${index + 1}`;
         // one ease only: the camera path already eases itself, so the clock runs almost evenly
         const travel = reduced ? 0.01 : Math.min(3.2, 1.5 + distance * 0.5);
         gsap.to(story, { p: index, duration: travel, ease: "power1.inOut", onUpdate: apply, onComplete: () => { busy = false; } });
         show(index, travel * 0.5);
+      };
+      // the navigation does not replay the journey: a quick blink and you are there
+      const jumpTo = (target: number) => {
+        if (skipIntro) return skipIntro();
+        if (busy || target === index) return;
+        if (reduced) return goTo(target);
+        busy = true;
+        hide(index);
+        chrome(target);
+        index = target;
+        const cut = q("[data-cut]");
+        gsap.set(cut, { backgroundColor: target === 0 ? "#2a221b" : "#f3f0ea" });
+        gsap.timeline({ onComplete: () => { busy = false; } })
+          .to(cut, { opacity: 1, duration: 0.22, ease: "sine.in" })
+          .call(() => { gsap.killTweensOf(story); story.p = index; apply(); show(index, 0.12); })
+          .to(cut, { opacity: 0, duration: 0.45, ease: "sine.out" }, "+=0.04");
       };
       const flipTo = (next: number) => {
         project = next;
@@ -158,6 +180,7 @@ export default function Product() {
         gsap.delayedCall(reduced ? 0.05 : 0.9, () => { busy = false; });
       };
       const step = (dir: number) => {
+        if (skipIntro) return skipIntro();
         if (busy) return;
         if (CHAPTERS[index] === "projects") {
           const next = project + dir;
@@ -165,7 +188,47 @@ export default function Product() {
         }
         goTo(index + dir);
       };
-      q("[data-go]").forEach((b, i) => b.addEventListener("click", () => goTo(i)));
+      q("[data-go]").forEach((b, i) => b.addEventListener("click", () => jumpTo(i)));
+      // Liquid glass: the bar bends what is behind it like a thick pill of glass. A displacement map made
+      // to the bar's exact size pushes the picture inwards along the rim (strongest at the very edge), which
+      // is what a rounded glass edge does to the light passing through it.
+      const navEl = nav[0] as HTMLElement;
+      const mapEl = q("[data-glass-map]")[0];
+      const lens = () => {
+        const w = Math.round(navEl.offsetWidth);
+        const h = Math.round(navEl.offsetHeight);
+        if (!w || !h || !mapEl) return;
+        const c = document.createElement("canvas");
+        c.width = w;
+        c.height = h;
+        const x = c.getContext("2d")!;
+        const img = x.createImageData(w, h);
+        const rad = h / 2;
+        const bevel = rad * 0.95;
+        for (let py = 0; py < h; py++)
+          for (let px = 0; px < w; px++) {
+            const cx = Math.min(w - rad, Math.max(rad, px + 0.5));
+            const dx = px + 0.5 - cx;
+            const dy = py + 0.5 - rad;
+            const dist = Math.hypot(dx, dy) || 1;
+            const t = Math.min(1, Math.max(0, 1 - (rad - dist) / bevel));
+            const push = t * t * t;
+            const o = (py * w + px) * 4;
+            img.data[o] = 128 - (dx / dist) * push * 127;
+            img.data[o + 1] = 128 - (dy / dist) * push * 127;
+            img.data[o + 2] = 128;
+            img.data[o + 3] = 255;
+          }
+        x.putImageData(img, 0, 0);
+        mapEl.setAttribute("href", c.toDataURL());
+        mapEl.setAttribute("width", String(w));
+        mapEl.setAttribute("height", String(h));
+      };
+      lens();
+      const sized = new ResizeObserver(lens);
+      sized.observe(navEl);
+      unwatch = () => sized.disconnect();
+
       Observer.create({ target: window, type: "wheel,touch", wheelSpeed: -1, tolerance: 14, preventDefault: true, lockAxis: true, onDown: () => step(-1), onUp: () => step(1), onLeft: () => step(1), onRight: () => step(-1) });
       onKey = (e) => {
         if (["ArrowDown", "PageDown", " ", "ArrowRight"].includes(e.key)) step(1);
@@ -173,18 +236,21 @@ export default function Product() {
       };
       window.addEventListener("keydown", onKey);
 
-      // intro: out of the dark onto a close-up of the mark, then the camera pulls back and sinks until
-      // you see what the mark is on and where it stands; the words come last
+      // intro: the page opens on the lid's own colour with the mark flashing in (pure CSS, so it runs while
+      // the model loads). Once the scene is there the cover lifts off the very same view, a close-up of the
+      // mark on the lid, and the camera pulls back until you see it is a laptop. Scrolling spools it forward.
       if (!reduced) {
         const intro = { v: 0 };
-        const play = gsap.timeline({ paused: true, onComplete: () => { busy = false; } });
-        scene.ready.then(() => play.play(), (e) => console.error(e));
+        const play = gsap.timeline({ paused: true, onComplete: () => { busy = false; skipIntro = undefined; } });
+        skipIntro = () => play.timeScale(7);
+        const opened = performance.now();
+        scene.ready.then(() => gsap.delayedCall(Math.max(0, 1.7 - (performance.now() - opened) / 1000), () => play.play()), (e) => console.error(e));
         play
-          .fromTo(q("[data-veil]"), { opacity: 1 }, { opacity: 0, duration: 2.8, ease: "sine.inOut" }, 0)
-          .to(intro, { v: 1, duration: 6.4, ease: "sine.inOut", onUpdate: () => scene.setIntro(intro.v) }, 0.3)
-          .fromTo(q("[data-ui]"), { opacity: 0 }, { opacity: 1, duration: 2, ease: "sine.out", stagger: 0.15 }, 4.6)
-          .call(() => show(0), [], 4.4)
-          .fromTo(q("[data-cue]"), { opacity: 0 }, { opacity: 1, duration: 1.8, ease: "sine.out" }, 6.2);
+          .to(q("[data-veil]"), { opacity: 0, duration: 0.7, ease: "sine.inOut" }, 0)
+          .to(intro, { v: 1, duration: 5.6, ease: "sine.inOut", onUpdate: () => scene.setIntro(intro.v) }, 0.25)
+          .fromTo(q("[data-ui]"), { opacity: 0 }, { opacity: 1, duration: 1.8, ease: "sine.out", stagger: 0.15 }, 3.9)
+          .call(() => show(0), [], 3.7)
+          .fromTo(q("[data-cue]"), { opacity: 0 }, { opacity: 1, duration: 1.6, ease: "sine.out" }, 5.3);
       } else {
         gsap.set(q("[data-veil]"), { opacity: 0 });
         gsap.set(q("[data-ui], [data-cue]"), { opacity: 1 });
@@ -196,6 +262,7 @@ export default function Product() {
     return () => {
       window.removeEventListener("pointermove", onMove);
       if (onKey) window.removeEventListener("keydown", onKey);
+      unwatch?.();
       ctx.revert();
       scene.dispose();
       document.body.style.background = prevBg;
@@ -220,7 +287,29 @@ export default function Product() {
         <div className={s.stage}>
           <canvas ref={canvas} className={s.canvas} aria-hidden="true" />
           <div className={s.scrim} aria-hidden="true" />
-          <div className={s.veil} data-veil aria-hidden="true" />
+          <div className={s.veil} data-veil aria-hidden="true">
+            <svg className={s.introMark} viewBox="999 999 8002 8002">
+              <defs>
+                <clipPath id="product-mark-clip">
+                  <rect x="999.41" y="999.68" width="1498.58" height="7995.66" />
+                  <rect x="999.41" y="999.68" width="8000.54" height="1493.69" />
+                  <rect x="3493.78" y="5993.31" width="1506.72" height="3002.03" />
+                  <rect x="3493.78" y="3496.5" width="5506.17" height="1501.02" />
+                  <circle cx="7506.25" cy="7494.33" r="1501.02" />
+                </clipPath>
+                <linearGradient id="product-shine">
+                  <stop offset="0" stopColor="#fff" stopOpacity="0" />
+                  <stop offset="0.5" stopColor="#fff" stopOpacity="0.95" />
+                  <stop offset="1" stopColor="#fff" stopOpacity="0" />
+                </linearGradient>
+              </defs>
+              <g clipPath="url(#product-mark-clip)">
+                <rect className={s.introInk} x="999" y="999" width="8002" height="8002" />
+                <rect className={s.introShine} x="-4200" y="-2000" width="3400" height="14000" fill="url(#product-shine)" />
+              </g>
+            </svg>
+          </div>
+          <div className={s.cut} data-cut aria-hidden="true" />
 
           <section className={s.chapter} data-chapter="landing">
             <h1 className={s.title}>
@@ -353,9 +442,9 @@ export default function Product() {
             ))}
           </nav>
           <svg className={s.defs} aria-hidden="true">
-            <filter id="product-glass" x="-10%" y="-40%" width="120%" height="180%">
-              <feTurbulence type="fractalNoise" baseFrequency="0.012 0.03" numOctaves="2" seed="7" result="n" />
-              <feDisplacementMap in="SourceGraphic" in2="n" scale="26" xChannelSelector="R" yChannelSelector="G" />
+            <filter id="product-glass" x="0" y="0" width="100%" height="100%" colorInterpolationFilters="sRGB">
+              <feImage data-glass-map x="0" y="0" width="1" height="1" preserveAspectRatio="none" result="map" />
+              <feDisplacementMap in="SourceGraphic" in2="map" scale="46" xChannelSelector="R" yChannelSelector="G" />
             </filter>
           </svg>
 
@@ -365,9 +454,10 @@ export default function Product() {
             <span>06</span>
           </p>
 
-          <p className={s.credit}>
-            Laptop model: &ldquo;Laptop (Dell XPS)&rdquo; by LagzDesign, CC BY 4.0, adapted. Light: Poly Haven, CC0
-          </p>
+          <details className={s.credit}>
+            <summary>Credits</summary>
+            <p>Laptop model: &ldquo;Laptop (Dell XPS)&rdquo; by LagzDesign, CC BY 4.0, adapted.</p>
+          </details>
 
           <div className={s.cue} data-cue aria-hidden="true">
             <span>Scroll</span>

@@ -3,6 +3,8 @@
   --progress: 0;
   --light: 0;
   --dark: calc(1 - var(--light));
+  --lid: radial-gradient(ellipse farthest-corner at 50% 50%, #d6d5d1 0%, #cfcecb 34%, #b7b6b2 64%, #7d7c7a 100%);
+  --lid-ink: #1e2535;
   --serif: "Zodiak", "Iowan Old Style", Georgia, serif;
   position: relative;
   color: var(--ink);
@@ -37,7 +39,18 @@
 .scrim { position: absolute; inset: 0; pointer-events: none; opacity: var(--dark); background: linear-gradient(180deg, rgb(12 9 7 / 0.18), transparent 26%); }
 .vignette { position: absolute; inset: 0; pointer-events: none; opacity: calc(0.15 + var(--dark) * 0.45); background: radial-gradient(120% 100% at 50% 45%, transparent 45%, rgb(6 5 4 / 0.62)); }
 .grain { position: absolute; inset: 0; pointer-events: none; opacity: 0.07; mix-blend-mode: overlay; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); }
-.veil { position: absolute; inset: 0; pointer-events: none; background: #0b0908; }
+/* the opening cover: the colour of the laptop's lid, with the mark flashing in exactly where the 3D one sits */
+.veil { position: absolute; inset: 0; pointer-events: none; background: var(--lid); display: grid; place-items: center; z-index: 6 !important; }
+.introMark { width: 30vmin; height: 30vmin; overflow: visible; animation: flash 1s cubic-bezier(0.2, 0.7, 0.2, 1) 0.2s both; }
+.introInk { fill: var(--lid-ink); }
+.introShine { transform: skewX(-18deg); animation: shine 1.15s cubic-bezier(0.4, 0, 0.2, 1) 0.55s both; }
+@keyframes flash {
+  0% { opacity: 0; transform: scale(1.12); filter: blur(16px) brightness(2.4); }
+  45% { opacity: 1; filter: blur(0) brightness(1.7); }
+  100% { opacity: 1; transform: none; filter: none; }
+}
+@keyframes shine { from { transform: translateX(0) skewX(-18deg); } to { transform: translateX(17000px) skewX(-18deg); } }
+.cut { position: absolute; inset: 0; pointer-events: none; opacity: 0; z-index: 3 !important; }
 /* not on the words that rise out of a clipped line: the clip would cut the shadow into a box */
 .cue, .counter, .eyebrow { text-shadow: 0 1px 24px rgb(12 9 7 / calc(0.45 * var(--dark))); }
 
@@ -72,7 +85,13 @@
 .rule { display: block; height: 1px; margin: clamp(20px, 3vh, 36px) 0; background: color-mix(in srgb, var(--ink) 35%, transparent); transform-origin: left; }
 .facts { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; font-style: italic; font-size: clamp(15px, 1.2vw, 18px); line-height: 1.4; }
 
-.credit { position: absolute; right: clamp(16px, 3vw, 40px); bottom: max(14px, env(safe-area-inset-bottom)); margin: 0; font-size: 10px; letter-spacing: 0.02em; opacity: calc(max(0, var(--progress) * 4 - 3) * 0.45); max-width: 52vw; text-align: right; }
+.credit { position: absolute; right: clamp(16px, 3vw, 40px); bottom: max(14px, env(safe-area-inset-bottom)); margin: 0; font-size: 10px; letter-spacing: 0.08em; opacity: 0; transition: opacity 0.6s ease; max-width: 52vw; text-align: right; pointer-events: none; }
+.root[data-end] .credit { opacity: 0.5; pointer-events: auto; }
+.credit summary { list-style: none; cursor: pointer; text-transform: uppercase; }
+.credit summary::-webkit-details-marker { display: none; }
+.credit summary:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+.credit p { margin: 6px 0 0; letter-spacing: 0.02em; }
+.credit[open] { opacity: 0.8; }
 
 .cue {
   position: absolute; left: 50%; bottom: max(22px, env(safe-area-inset-bottom)); transform: translateX(-50%);
@@ -109,12 +128,12 @@
 .nav {
   position: absolute; z-index: 4; top: max(14px, env(safe-area-inset-top)); left: 50%; translate: -50% 0; visibility: hidden; opacity: 0;
   display: flex; gap: 2px; padding: 5px; border-radius: 999px; pointer-events: auto;
-  background: linear-gradient(180deg, rgb(255 255 255 / 0.34), rgb(255 255 255 / 0.12));
-  border: 1px solid rgb(255 255 255 / 0.55);
-  box-shadow: 0 1px 0 rgb(255 255 255 / 0.7) inset, 0 -1px 0 rgb(0 0 0 / 0.06) inset, 0 10px 30px rgb(40 30 20 / 0.12);
-  -webkit-backdrop-filter: blur(14px) saturate(1.6); backdrop-filter: blur(14px) saturate(1.6);
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.2), rgb(255 255 255 / 0.05) 55%, rgb(255 255 255 / 0.12));
+  /* the rim of the glass: a bright edge where light enters top-left, a softer one where it leaves */
+  box-shadow: 1.2px 1.2px 0.5px rgb(255 255 255 / 0.85) inset, -1px -1px 0.5px rgb(255 255 255 / 0.45) inset, 0 0 14px rgb(255 255 255 / 0.22) inset, 0 -6px 10px -6px rgb(0 0 0 / 0.1) inset, 0 12px 32px rgb(40 30 20 / 0.14);
+  -webkit-backdrop-filter: blur(10px) saturate(1.6); backdrop-filter: blur(10px) saturate(1.6);
 }
-@supports (backdrop-filter: url(#product-glass)) { .nav { backdrop-filter: url(#product-glass) blur(9px) saturate(1.7) brightness(1.05); } }
+@supports (backdrop-filter: url(#product-glass)) { .nav { backdrop-filter: url(#product-glass) blur(1.6px) saturate(1.7) brightness(1.06); } }
 .nav button { appearance: none; border: 0; background: transparent; cursor: pointer; color: var(--ink); font: 400 13px/1 var(--serif); letter-spacing: 0.01em; padding: 9px 14px; min-height: 34px; border-radius: 999px; opacity: 0.7; transition: opacity 0.3s ease, background-color 0.3s ease; }
 .nav button:hover { opacity: 1; }
 .nav button[data-active] { opacity: 1; background: rgb(255 255 255 / 0.55); box-shadow: 0 1px 2px rgb(40 30 20 / 0.1); }
