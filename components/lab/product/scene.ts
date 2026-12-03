@@ -783,8 +783,16 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
   let loaded = false;
   let skyAz = 0;
   let sunEl = 0.2;
-  const ready = Promise.all([model, sky]).then(() => {
+  // Ready means more than downloaded: the shaders are compiled and a few frames have been drawn, so the
+  // first movement the visitor sees does not stutter.
+  const ready = Promise.all([model, sky]).then(async () => {
+    await renderer.compileAsync(scene, camera).catch(() => {});
     loaded = true;
+    await new Promise<void>((done) => {
+      let frames = 0;
+      const wait = () => (++frames > 4 ? done() : requestAnimationFrame(wait));
+      requestAnimationFrame(wait);
+    });
   });
 
   const still = opts.reducedMotion;

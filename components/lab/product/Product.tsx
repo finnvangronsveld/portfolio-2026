@@ -90,6 +90,9 @@ export default function Product() {
   const canvas = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
+    // The mark appears first, in plain CSS. Only then does the heavy part start (the 3D scene, its model and
+    // textures), so nothing competes with that first second; the camera move begins once all of it is ready.
+    const start = () => {
     const el = root.current!;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const fine = window.matchMedia("(pointer: fine)").matches;
@@ -340,41 +343,7 @@ export default function Product() {
         const intro = { v: 0 };
         const play = gsap.timeline({ paused: true, onComplete: () => { busy = false; skipIntro = undefined; } });
         skipIntro = () => play.timeScale(7);
-        const opened = performance.now();
-        // The laser: one beam from above the screen engraves the outline of the mark, part by part at a
-        // steady speed; where it has been, a fine line stays. Then the ink burns in.
-        const etch = q("[data-etch]") as unknown as SVGPathElement[];
-        const lens = etch.map((path) => path.getTotalLength());
-        etch.forEach((path, i) => { path.style.strokeDasharray = String(lens[i]); path.style.strokeDashoffset = String(lens[i]); });
-        const laser = q("[data-laser]")[0];
-        const rays = laser.querySelectorAll("line");
-        const dots = laser.querySelectorAll("circle");
-        const drawn = { d: 0 };
-        gsap.timeline({ delay: 0.25 })
-          .set(laser, { opacity: 1 })
-          .to(drawn, {
-            d: lens.reduce((sum, n) => sum + n, 0),
-            duration: 1.8,
-            ease: "power1.inOut",
-            onUpdate: () => {
-              let rest = drawn.d;
-              etch.forEach((path, i) => {
-                const done = gsap.utils.clamp(0, lens[i], rest);
-                path.style.strokeDashoffset = String(lens[i] - done);
-                if (rest >= 0 && rest <= lens[i]) {
-                  const at = path.getPointAtLength(done);
-                  rays.forEach((ray) => { ray.setAttribute("x2", String(at.x)); ray.setAttribute("y2", String(at.y)); });
-                  dots.forEach((dot) => { dot.setAttribute("cx", String(at.x)); dot.setAttribute("cy", String(at.y)); });
-                }
-                rest -= lens[i];
-              });
-              // a laser never burns perfectly evenly
-              gsap.set(laser, { opacity: 0.82 + Math.random() * 0.18 });
-            },
-          })
-          .to(laser, { opacity: 0, duration: 0.18 })
-          .call(() => q("[data-veil] svg")[0].setAttribute("data-burn", ""), [], "<");
-        scene.ready.then(() => gsap.delayedCall(Math.max(0, 3.05 - (performance.now() - opened) / 1000), () => play.play()), (e) => console.error(e));
+        scene.ready.then(() => gsap.delayedCall(0.45, () => play.play()), (e) => console.error(e));
         play
           .to(q("[data-veil]"), { opacity: 0, duration: 0.7, ease: "sine.inOut" }, 0)
           .to(intro, { v: 1, duration: 5.6, ease: "sine.inOut", onUpdate: () => scene.setIntro(intro.v) }, 0.25)
@@ -397,6 +366,14 @@ export default function Product() {
       scene.dispose();
       document.body.style.background = prevBg;
     };
+    };
+    const quiet = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let stop: (() => void) | undefined;
+    const timer = window.setTimeout(() => { stop = start(); }, quiet ? 0 : 1150);
+    return () => {
+      window.clearTimeout(timer);
+      stop?.();
+    };
   }, []);
 
   return (
@@ -418,21 +395,25 @@ export default function Product() {
           <canvas ref={canvas} className={s.canvas} aria-hidden="true" />
           <div className={s.scrim} aria-hidden="true" />
           <div className={s.veil} data-veil aria-hidden="true">
-            {/* a laser draws the outline of each part of the mark, then the ink burns in behind it */}
+            {/* nothing, then a flash, and the mark is there; a streak of light runs over it once */}
+            <i className={s.flash} />
+            <i className={s.streak} />
             <svg className={s.introMark} viewBox="999 999 8002 8002">
-              <g className={s.introInk}>
-                {MARK_PATHS.map((d) => (
-                  <path key={d} d={d} />
-                ))}
-              </g>
-              {MARK_PATHS.map((d) => (
-                <path key={d} className={s.etch} d={d} data-etch />
-              ))}
-              <g className={s.laser} data-laser>
-                <line className={s.rayGlow} x1="5000" y1="-14000" x2="5000" y2="5000" />
-                <line className={s.rayCore} x1="5000" y1="-14000" x2="5000" y2="5000" />
-                <circle className={s.hotGlow} r="330" cx="5000" cy="5000" />
-                <circle className={s.hot} r="120" cx="5000" cy="5000" />
+              <defs>
+                <clipPath id="product-mark-clip">
+                  {MARK_PATHS.map((d) => (
+                    <path key={d} d={d} />
+                  ))}
+                </clipPath>
+                <linearGradient id="product-shine">
+                  <stop offset="0" stopColor="#fff" stopOpacity="0" />
+                  <stop offset="0.5" stopColor="#fff" stopOpacity="0.9" />
+                  <stop offset="1" stopColor="#fff" stopOpacity="0" />
+                </linearGradient>
+              </defs>
+              <g clipPath="url(#product-mark-clip)">
+                <rect className={s.introInk} x="999" y="999" width="8002" height="8002" />
+                <rect className={s.introShine} x="-3600" y="-2000" width="3000" height="14000" fill="url(#product-shine)" />
               </g>
             </svg>
           </div>

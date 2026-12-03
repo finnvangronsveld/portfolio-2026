@@ -41,23 +41,27 @@
 .grain { position: absolute; inset: 0; pointer-events: none; opacity: 0.07; mix-blend-mode: overlay; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); }
 /* the opening cover: the colour of the laptop's lid, with the mark flashing in exactly where the 3D one sits */
 .veil { position: absolute; inset: 0; pointer-events: none; background: var(--lid); display: grid; place-items: center; z-index: 6 !important; }
-.introMark { width: 30vmin; height: 30vmin; overflow: visible; }
-/* the fine line the laser leaves behind */
-.etch { fill: none; stroke: var(--lid-ink); stroke-width: 42; }
-/* the laser: a red beam with a white-hot core coming down from above the screen, and a glowing point where it burns */
-.laser { opacity: 0; }
-.rayGlow { stroke: #ff2a12; stroke-width: 150; stroke-linecap: round; opacity: 0.55; filter: blur(5px); }
-.rayCore { stroke: #fff3ea; stroke-width: 34; stroke-linecap: round; }
-.hotGlow { fill: #ff3a14; opacity: 0.75; filter: blur(7px); }
-.hot { fill: #fff8f0; }
-/* then the ink burns in: a hot flare that cools to the mark's own dark blue */
-.introInk { fill: var(--lid-ink); opacity: 0; }
-.introMark[data-burn] .introInk { animation: burn 0.8s cubic-bezier(0.2, 0.7, 0.2, 1) forwards; }
-@keyframes burn {
-  0% { opacity: 0; fill: #ff7a3a; filter: drop-shadow(0 0 22px #ff5a1a) brightness(1.6); }
-  35% { opacity: 1; fill: #b9482a; filter: drop-shadow(0 0 14px #ff5a1a) brightness(1.2); }
-  100% { opacity: 1; fill: var(--lid-ink); filter: drop-shadow(0 0 0 transparent) brightness(1); }
+.introMark { width: 30vmin; height: 30vmin; overflow: visible; opacity: 0; animation: appear 0.16s ease-out 0.42s forwards; }
+.introInk { fill: var(--lid-ink); }
+/* one streak of light across the mark, right after it appears */
+.introShine { transform: skewX(-18deg); animation: shine 0.75s cubic-bezier(0.3, 0, 0.2, 1) 0.5s both; }
+/* the flash: a burst of light from the middle and a thin horizontal flare. Only opacity and transform move,
+   so it stays smooth while nothing else is running yet. */
+.flash { position: absolute; left: 50%; top: 50%; width: 110vmin; height: 110vmin; margin: -55vmin 0 0 -55vmin; border-radius: 50%; background: radial-gradient(circle, #fff 0%, rgb(255 255 255 / 0.85) 16%, rgb(255 255 255 / 0) 62%); opacity: 0; transform: scale(0.15); animation: flash 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) 0.3s forwards; will-change: transform, opacity; }
+.streak { position: absolute; left: 0; right: 0; top: 50%; height: 2px; margin-top: -1px; background: linear-gradient(90deg, transparent, #fff 35%, #fff 65%, transparent); opacity: 0; transform: scaleX(0.05); animation: streak 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) 0.34s forwards; will-change: transform, opacity; }
+@keyframes appear { to { opacity: 1; } }
+@keyframes flash {
+  0% { opacity: 0; transform: scale(0.15); }
+  28% { opacity: 1; transform: scale(0.8); }
+  100% { opacity: 0; transform: scale(1.5); }
 }
+@keyframes streak {
+  0% { opacity: 0; transform: scaleX(0.05); }
+  30% { opacity: 1; transform: scaleX(1); }
+  100% { opacity: 0; transform: scaleX(1.15); }
+}
+@keyframes shine { from { transform: translateX(0) skewX(-18deg); } to { transform: translateX(17000px) skewX(-18deg); } }
+
 /* not on the words that rise out of a clipped line: the clip would cut the shadow into a box */
 .cue, .counter, .eyebrow { text-shadow: 0 1px 24px rgb(12 9 7 / calc(0.45 * var(--dark))); }
 
