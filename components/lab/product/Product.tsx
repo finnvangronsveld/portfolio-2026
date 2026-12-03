@@ -31,20 +31,37 @@ const PROJECT_INFO = [
   { name: "Ground Field", meta: "One of my first FlipForward clients. Website and logo.", host: "groundfield.flipforward.be" },
 ];
 
-const TIMELINE: [string, string][] = [
-  ["2017 – 2024", "Sint-Clara College, Arendonk. ASO STEM"],
-  ["Feb 2023", "First client website"],
-  ["Summer 2023", "Morocco, then the World Scout Jamboree in South Korea"],
-  ["Sep 2023", "Started as a DJ"],
-  ["2024", "Applied Computer Science, Thomas More Geel"],
-  ["Jul 2024", "Bali and Java"],
-  ["Nov 2025", "Private chauffeur at Get Driven"],
-  ["Feb 2026", "Founded ATLAZ Records, my one-person business"],
-  ["Jul 2026", "South Africa"],
-  ["Oct 2026", "FlipForward, my web agency, joins the business"],
-  ["Mar 2027", "Internship at VanRoey, Turnhout (planned)"],
-  ["2027", "Graduation (planned)"],
+type Kind = "education" | "professional" | "personal";
+const KINDS: { id: Kind; label: string }[] = [
+  { id: "education", label: "Education" },
+  { id: "professional", label: "Professional" },
+  { id: "personal", label: "Personal" },
 ];
+const TIMELINE: { when: string; what: string; kind: Kind }[] = [
+  { when: "Since childhood", what: "Scout. Now in my 15th year, the 4th as a leader", kind: "personal" },
+  { when: "2017 – 2024", what: "Sint-Clara College, Arendonk. ASO STEM", kind: "education" },
+  { when: "Feb 2023", what: "First client website", kind: "professional" },
+  { when: "Summer 2023", what: "Morocco, then the World Scout Jamboree in South Korea", kind: "personal" },
+  { when: "Sep 2023", what: "Started as a DJ", kind: "professional" },
+  { when: "2024", what: "Applied Computer Science, Thomas More Geel", kind: "education" },
+  { when: "Jul 2024", what: "Bali and Java", kind: "personal" },
+  { when: "Nov 2025", what: "Private chauffeur at Get Driven", kind: "professional" },
+  { when: "Feb 2026", what: "Founded ATLAZ Records, my one-person business", kind: "professional" },
+  { when: "Jul 2026", what: "South Africa", kind: "personal" },
+  { when: "Oct 2026", what: "FlipForward, my web agency, joins the business", kind: "professional" },
+  { when: "Mar 2027", what: "Internship at VanRoey, Turnhout (planned)", kind: "professional" },
+  { when: "2027", what: "Graduation (planned)", kind: "education" },
+];
+
+function KindIcon({ kind }: { kind: Kind }) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      {kind === "education" && <path d="M2 9l10-5 10 5-10 5z M6 11.5v4c0 1.6 2.7 3 6 3s6-1.4 6-3v-4" />}
+      {kind === "professional" && <path d="M5 7h14a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9a2 2 0 012-2z M9 7V5a2 2 0 012-2h2a2 2 0 012 2v2 M3 13h18" />}
+      {kind === "personal" && <path d="M12 3a9 9 0 100 18 9 9 0 000-18z M15.5 8.5l-2 5-5 2 2-5z" />}
+    </svg>
+  );
+}
 
 function Mark() {
   return (
@@ -173,15 +190,41 @@ export default function Product() {
           q("[data-project-name]")[0].textContent = now.name;
           q("[data-project-meta]")[0].textContent = now.meta;
           const link = q("[data-project-link]")[0] as HTMLAnchorElement;
-          link.textContent = now.host;
           link.href = `https://${now.host}`;
+          link.setAttribute("aria-label", `Visit ${now.host}`);
           gsap.fromTo(info, { y: reduced ? 0 : 8 }, { opacity: 1, filter: "blur(0px)", y: 0, duration: 0.7, ease: "sine.out", stagger: 0.08 });
         } });
         gsap.delayedCall(reduced ? 0.05 : 0.9, () => { busy = false; });
       };
+      // timeline: the list slides so the current moment sits in the middle of its window
+      let moment = 0;
+      const tlItems = q("[data-tl-item]") as HTMLElement[];
+      const tlView = q("[data-tl-view]")[0] as HTMLElement;
+      const tlTrack = q("[data-tl-track]")[0] as HTMLElement;
+      const placeMoment = (i: number, instant = false) => {
+        moment = i;
+        tlItems.forEach((item, n) => {
+          item.toggleAttribute("data-active", n === i);
+          item.style.setProperty("--far", String(Math.min(3, Math.abs(n - i))));
+        });
+        const item = tlItems[i];
+        const y = tlView.clientHeight / 2 - (item.offsetTop + item.offsetHeight / 2);
+        gsap.to(tlTrack, { y, duration: instant || reduced ? 0 : 0.55, ease: "power3.out", overwrite: true });
+      };
+      placeMoment(0, true);
+      tlItems.forEach((item, n) => item.addEventListener("click", () => placeMoment(n)));
       const step = (dir: number) => {
         if (skipIntro) return skipIntro();
         if (busy) return;
+        if (CHAPTERS[index] === "timeline") {
+          const next = moment + dir;
+          if (next >= 0 && next < tlItems.length) {
+            placeMoment(next);
+            busy = true;
+            gsap.delayedCall(reduced ? 0.05 : 0.22, () => { busy = false; });
+            return;
+          }
+        }
         if (CHAPTERS[index] === "projects") {
           const next = project + dir;
           if (next >= 0 && next < PROJECT_COUNT) return flipTo(next);
@@ -225,8 +268,9 @@ export default function Product() {
         mapEl.setAttribute("height", String(h));
       };
       lens();
-      const sized = new ResizeObserver(lens);
+      const sized = new ResizeObserver(() => { lens(); placeMoment(moment, true); });
       sized.observe(navEl);
+      sized.observe(tlView);
       unwatch = () => sized.disconnect();
 
       Observer.create({ target: window, type: "wheel,touch", wheelSpeed: -1, tolerance: 14, preventDefault: true, lockAxis: true, onDown: () => step(-1), onUp: () => step(1), onLeft: () => step(1), onRight: () => step(-1) });
@@ -399,8 +443,11 @@ export default function Product() {
               </p>
               <p className={s.projectMeta} data-project>
                 <span data-word>
-                  <a className={s.projectLink} data-project-link href={`https://${PROJECT_INFO[0].host}`} target="_blank" rel="noopener noreferrer">
-                    {PROJECT_INFO[0].host}
+                  <a className={s.visit} data-project-link href={`https://${PROJECT_INFO[0].host}`} target="_blank" rel="noopener noreferrer" aria-label={`Visit ${PROJECT_INFO[0].host}`}>
+                    Visit
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M7 17L17 7M9 7h8v8" />
+                    </svg>
                   </a>
                 </span>
               </p>
@@ -410,27 +457,38 @@ export default function Product() {
             </div>
           </section>
 
-          <section className={`${s.chapter} ${s.about} ${s.features} ${s.timeline}`} data-chapter="timeline">
-            <div className={s.aboutText}>
+          <section className={`${s.chapter} ${s.timeline}`} data-chapter="timeline">
+            <div className={s.tl}>
               <p className={s.eyebrow}>
                 <Words text="Timeline" />
               </p>
               <h2 className={s.aboutTitle}>
                 <Words text="So far." />
               </h2>
-              <i className={s.rule} data-rule />
-              <ol className={s.steps}>
-                {TIMELINE.map(([when, what]) => (
-                  <li key={when + what}>
-                    <span className={s.when}>
-                      <Words text={when} />
-                    </span>
-                    <span>
-                      <Words text={what} />
-                    </span>
+              <ul className={s.legend} data-fade>
+                {KINDS.map((k) => (
+                  <li key={k.id} data-kind={k.id}>
+                    <i>
+                      <KindIcon kind={k.id} />
+                    </i>
+                    {k.label}
                   </li>
                 ))}
-              </ol>
+              </ul>
+              {/* one scroll step moves one moment: the current one sits in the middle, the rest fade up and down */}
+              <div className={s.tlView} data-fade data-tl-view>
+                <ol className={s.tlTrack} data-tl-track>
+                  {TIMELINE.map((e, i) => (
+                    <li key={e.when + e.what} data-kind={e.kind} data-tl-item data-active={i === 0 ? "" : undefined}>
+                      <i>
+                        <KindIcon kind={e.kind} />
+                      </i>
+                      <span className={s.when}>{e.when}</span>
+                      <span className={s.what}>{e.what}</span>
+                    </li>
+                  ))}
+                </ol>
+              </div>
             </div>
           </section>
 

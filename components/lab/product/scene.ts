@@ -150,7 +150,7 @@ function drawTaskbar(x: CanvasRenderingContext2D, w: number, h: number, hover: H
   const k = w / 1280;
   const bh = 64 * k;
   const by = h - bh;
-  x.fillStyle = "rgba(18,21,30,0.72)";
+  x.fillStyle = "#151821";
   x.fillRect(0, by, w, bh);
   x.fillStyle = "rgba(255,255,255,0.14)";
   x.fillRect(0, by, w, 1.5 * k);
@@ -207,11 +207,12 @@ function drawTaskbar(x: CanvasRenderingContext2D, w: number, h: number, hover: H
 /** The desktop: a calm wallpaper lit from one corner, the mark in the middle, the taskbar below. */
 function screenTexture() {
   const c = document.createElement("canvas");
+  // the laptop's panel is a little taller than 16:10 (1.518 : 1); drawing to that shape keeps everything undistorted
   c.width = 2560;
-  c.height = 1600;
+  c.height = 1686;
   const x = c.getContext("2d")!;
   x.scale(2, 2);
-  const view = { width: 1280, height: 800 };
+  const view = { width: 1280, height: 843 };
   const bg = x.createLinearGradient(0, 0, view.width, view.height);
   bg.addColorStop(0, "#232b3f");
   bg.addColorStop(0.55, "#141824");
@@ -252,7 +253,7 @@ function screenTexture() {
 }
 
 /** Finn's own photos, shown in the Photos app on the laptop. Files live in /lab/product/photos. */
-export const PHOTOS = ["saf-591"];
+export const PHOTOS = ["saf-591", "saf-219", "saf-402", "saf-552", "saf-242", "saf-409", "saf-319", "saf-455", "saf-513", "saf-446", "saf-584"];
 type Desk = { open: boolean; index: number; count: number; photo: HTMLImageElement | null };
 /** Clickable spots on the desktop itself (the app icon, and the buttons of its window), as screen fractions. */
 const DESK_HITS: { action: "open" | "close" | "next" | "prev"; x0: number; y0: number; x1: number; y1: number }[] = [];
@@ -262,7 +263,7 @@ function paintDesktop(tex: THREE.Texture, desk: Desk) {
   const c = tex.image as HTMLCanvasElement;
   const x = c.getContext("2d")!;
   const W = 1280;
-  const H = 800;
+  const H = 843;
   x.setTransform(1, 0, 0, 1, 0, 0);
   x.drawImage(tex.userData.wall as HTMLCanvasElement, 0, 0);
   x.setTransform(c.width / W, 0, 0, c.height / H, 0, 0);
@@ -308,7 +309,7 @@ function paintDesktop(tex: THREE.Texture, desk: Desk) {
     const wx = 200;
     const wy = 48;
     const ww = 880;
-    const wh = 644;
+    const wh = 686;
     const bar = 44;
     x.shadowColor = "rgba(0,0,0,0.55)";
     x.shadowBlur = 50;
@@ -439,10 +440,10 @@ export const PROJECT_COUNT = PROJECTS.length;
 function projectTextures(n: number) {
   const c = document.createElement("canvas");
   c.width = 1600;
-  c.height = 1000;
+  c.height = 1054;
   const soft = document.createElement("canvas");
   soft.width = 640;
-  soft.height = 400;
+  soft.height = 422;
   const sharpT = new THREE.CanvasTexture(c);
   const softT = new THREE.CanvasTexture(soft);
   for (const t of [sharpT, softT]) {
@@ -475,9 +476,26 @@ function projectTextures(n: number) {
     x.fillText(PROJECTS[n].host, c.width / 2, bar / 2 + 5 * k);
     sharpT.userData.bare = copyOf(c);
     drawTaskbar(x, c.width, c.height);
+    // the neighbours: just the site, with rounded corners and edges that melt away, slightly out of focus
+    // like something further back in a photo rather than a smeared rectangle
+    const card = document.createElement("canvas");
+    card.width = soft.width;
+    card.height = soft.height;
+    const cx = card.getContext("2d")!;
+    cx.beginPath();
+    cx.roundRect(0, 0, card.width, card.height, 26);
+    cx.clip();
+    cx.fillStyle = "#14161b";
+    cx.fillRect(0, 0, card.width, card.height);
+    if (img) {
+      const f = Math.max(card.width / img.width, card.height / img.height);
+      cx.drawImage(img, 0, 0, img.width * f, img.height * f);
+    }
     const o = soft.getContext("2d")!;
-    o.filter = "blur(9px)";
-    o.drawImage(c, 0, 0, soft.width, soft.height);
+    o.clearRect(0, 0, soft.width, soft.height);
+    o.filter = "blur(3.5px)";
+    o.drawImage(card, 22, 15, soft.width - 44, soft.height - 30);
+    o.filter = "none";
     sharpT.needsUpdate = softT.needsUpdate = true;
   };
   paint();
@@ -543,7 +561,14 @@ void main(){
   room *= 1. - .17 * uFloodOn * (1. - halo * .7);
   room = mix(room, tint, amt);
   // the landing's shafts of light carry on in the room, faint and in the lamp's colour
-  room = mix(room, mix(uFlood, vec3(1.), .25), bands * reach * .8 * uFloodOn);
+  // shafts fan out from the lamp itself, slowly shifting, and the lit part of the wall has a fine grain
+  float la = atan(d2.x, d2.y);
+  float shafts = smoothstep(.38, .8, noise(la * 8. + uTime * .03)) * .6 + smoothstep(.5, .86, noise(la * 21. + 5. - uTime * .045)) * .4;
+  float span = smoothstep(1.7, .12, length(d2)) * smoothstep(-.25, .55, d2.y / (length(d2) + .001));
+  float lightAmt = shafts * span * .5 * uFloodOn;
+  room = mix(room, mix(uFlood, vec3(1.), .3), lightAmt);
+  float gr = hash(floor(gl_FragCoord.xy / 1.5) + floor(uTime * 14.) * 7.) - .5;
+  room += gr * .034 * clamp(amt + lightAmt, 0., 1.);
   gl_FragColor = vec4(pre(mix(sky, room, uCalm)), 1.);
 }`;
 
@@ -710,7 +735,7 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
   const drawTitle = () => {
     const x = titleCanvas.getContext("2d")!;
     x.clearRect(0, 0, 2048, 512);
-    x.fillStyle = "#9b9892";
+    x.fillStyle = "#6d6a65";
     x.textBaseline = "alphabetic";
     const upright = '400 330px "Zodiak", Georgia, serif';
     const slanted = 'italic 400 330px "Zodiak", Georgia, serif';
@@ -736,7 +761,7 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
   gallery.position.set(0, 1.12, -1.15);
   scene.add(gallery);
   const cards = projects.map((pr) => {
-    const card = new THREE.Mesh(new THREE.PlaneGeometry(3.05, 1.9), new THREE.MeshBasicMaterial({ map: pr.soft, transparent: true, opacity: 0, depthWrite: false }));
+    const card = new THREE.Mesh(new THREE.PlaneGeometry(3.05, 2.01), new THREE.MeshBasicMaterial({ map: pr.soft, transparent: true, opacity: 0, depthWrite: false }));
     gallery.add(card);
     return card;
   });
@@ -1060,9 +1085,10 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
     cards.forEach((card, i) => {
       const off = i - state.slide;
       const far = Math.abs(off);
-      card.position.set(off * 3.75, 0, -far * 0.6);
+      card.position.set(off * 3.55, 0, -far * 1.1);
+      card.scale.setScalar(0.86);
       card.rotation.y = -off * 0.22;
-      (card.material as THREE.MeshBasicMaterial).opacity = hang * 0.82 * smooth(0.45, 0.95, far) * (1 - smooth(1.3, 2.2, far));
+      (card.material as THREE.MeshBasicMaterial).opacity = hang * 0.94 * smooth(0.45, 0.95, far) * (1 - smooth(1.3, 2.2, far));
     });
 
     // the look per chapter: moody against the light on the landing, softer and more out of focus behind the text

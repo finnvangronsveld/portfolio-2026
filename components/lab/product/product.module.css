@@ -108,20 +108,41 @@
 .projectMeta { margin: 0; }
 .projectCount { margin: 6px 0 0; font-size: 12px; letter-spacing: 0.16em; font-variant-numeric: tabular-nums; }
 
-.projectLink { color: inherit; text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px; font-size: clamp(13px, 1vw, 15px); letter-spacing: 0.04em; pointer-events: none; }
-[data-current] .projectLink { pointer-events: auto; }
-.projectLink:hover { text-decoration-thickness: 2px; }
-.projectLink:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+.visit { display: inline-flex; align-items: center; gap: 8px; margin-top: 4px; padding: 10px 20px; min-height: 40px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--ink) 55%, transparent); color: var(--ink); text-decoration: none; font-size: 14px; letter-spacing: 0.06em; pointer-events: none; transition: background-color 0.3s ease, color 0.3s ease, transform 0.3s ease; }
+[data-current] .visit { pointer-events: auto; }
+.visit svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; transition: transform 0.3s ease; }
+.visit:hover { background: var(--ink); color: #f6f1ea; }
+.visit:hover svg { transform: translate(2px, -2px); }
+.visit:active { transform: scale(0.97); }
+.visit:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
 
 /* features: a quiet row of tools under the three strengths */
 .skills { margin-top: 10px; font-style: normal; font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; opacity: 0.7; }
 
-/* timeline: date on the left, what happened on the right; the closed laptop rests beside it */
-.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: clamp(5px, 1vh, 10px); font-size: clamp(13px, 1.05vw, 16px); line-height: 1.35; }
-.steps li { display: grid; grid-template-columns: 8.6em 1fr; gap: 14px; align-items: baseline; }
-.when { font-size: 0.82em; letter-spacing: 0.1em; text-transform: uppercase; opacity: 0.6; font-variant-numeric: tabular-nums; }
-.timeline .aboutText { max-width: min(34em, 46vw); }
-.timeline .rule { margin: clamp(12px, 2vh, 24px) 0; }
+/* timeline: a window onto a long list. The current moment sits in the middle, bigger and in full ink;
+   the others fade with distance. Each kind has its own colour and icon. */
+.timeline { --education: #3f6f9c; --professional: #3f8a4a; --personal: #b5622f; }
+.tl { position: absolute; right: clamp(16px, 7vw, 120px); top: 50%; translate: 0 -50%; width: min(34em, 46vw); text-align: left; }
+.tl .aboutTitle { margin-bottom: 14px; }
+.legend { list-style: none; margin: 0 0 clamp(10px, 2vh, 20px); padding: 0; display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; }
+.legend li { display: inline-flex; align-items: center; gap: 8px; }
+.legend i, .tlTrack i { display: grid; place-items: center; border-radius: 50%; color: #fff; background: var(--kind); flex: none; }
+.legend i { width: 20px; height: 20px; }
+.legend svg, .tlTrack svg { width: 58%; height: 58%; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.timeline [data-kind="education"] { --kind: var(--education); }
+.timeline [data-kind="professional"] { --kind: var(--professional); }
+.timeline [data-kind="personal"] { --kind: var(--personal); }
+.tlView { position: relative; height: clamp(250px, 46svh, 430px); overflow: hidden; -webkit-mask-image: linear-gradient(180deg, transparent, #000 22%, #000 78%, transparent); mask-image: linear-gradient(180deg, transparent, #000 22%, #000 78%, transparent); }
+.tlTrack { list-style: none; margin: 0; padding: 0; position: relative; will-change: transform; }
+.tlTrack::before { content: ""; position: absolute; left: 16px; top: 0; bottom: 0; width: 1px; background: color-mix(in srgb, var(--ink) 28%, transparent); }
+.tlTrack li { position: relative; display: grid; grid-template-columns: 33px 1fr; column-gap: 18px; align-items: center; padding: 13px 0; cursor: pointer; opacity: calc(0.62 - var(--far, 1) * 0.14); transition: opacity 0.45s ease; }
+.tlTrack li[data-active] { opacity: 1; }
+.tlTrack i { grid-row: 1 / span 2; width: 33px; height: 33px; position: relative; z-index: 1; transform: scale(0.72); transition: transform 0.45s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.45s ease; }
+.tlTrack li[data-active] i { transform: none; box-shadow: 0 0 0 5px color-mix(in srgb, var(--kind) 22%, transparent); }
+.when { font-size: 11.5px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--kind); font-variant-numeric: tabular-nums; }
+.what { font-size: clamp(15px, 1.25vw, 19px); line-height: 1.3; transform-origin: left center; transform: scale(0.9); transition: transform 0.45s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.tlTrack li[data-active] .what { transform: none; }
+[data-current] .tlTrack li { pointer-events: auto; }
 
 /* chapter navigation: a pane of glass that bends and blurs whatever passes behind it */
 .defs { position: absolute; width: 0; height: 0; }
@@ -154,11 +175,10 @@
   .about { align-items: end; padding-bottom: clamp(104px, 15svh, 140px); }
   .aboutText { max-width: none; }
   .aboutTitle { font-size: clamp(26px, 7.4vw, 40px); }
-  .timeline .aboutText { max-width: none; }
-  .timeline { padding-bottom: clamp(64px, 9svh, 96px); }
-  .timeline .eyebrow { margin-bottom: 8px; }
-  .steps { font-size: 12.5px; gap: 4px; }
-  .steps li { grid-template-columns: 7.6em 1fr; gap: 10px; }
+  .tl { left: 16px; right: 16px; width: auto; top: auto; bottom: clamp(64px, 9svh, 96px); translate: none; }
+  .tl .eyebrow { margin-bottom: 8px; }
+  .tlView { height: clamp(220px, 36svh, 320px); }
+  .tlTrack li { padding: 10px 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
