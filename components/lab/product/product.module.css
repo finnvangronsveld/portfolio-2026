@@ -159,6 +159,8 @@
 .endAction .visit:hover { background: var(--ink); color: #f6f1ea; }
 .endAction .visit:hover svg { transform: rotate(-40deg); }
 
+.playHint { position: absolute; left: 0; right: 0; top: calc(max(14px, env(safe-area-inset-top)) + 54px); margin: 0; text-align: center; font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; opacity: 0; pointer-events: none; }
+
 /* chapter navigation: a pane of glass that bends and blurs whatever passes behind it */
 .defs { position: absolute; width: 0; height: 0; }
 .nav {

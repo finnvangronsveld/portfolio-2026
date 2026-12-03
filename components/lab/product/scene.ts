@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { createOS, type OS } from "./os";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { HDRLoader } from "three/examples/jsm/loaders/HDRLoader.js";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
@@ -81,6 +82,10 @@ const SOCIALS: { id: "github" | "linkedin" | "instagram" | "mail"; url: string }
 ];
 /** Where each clickable shortcut sits on the screen, as fractions of its width and height. */
 const SOCIAL_HITS: { index: number; url: string; x0: number; y0: number; x1: number; y1: number }[] = [];
+/** Where the start button sits on the taskbar, as fractions of the screen. */
+const START_HIT = { x0: 0, y0: 0, x1: 0, y1: 0 };
+/** The screen in its own units; everything on it is drawn and clicked in these. */
+const SCREEN = { w: 1280, h: 843 };
 /** How far each shortcut is into its hover state, 0..1. */
 type Hover = number[];
 
@@ -165,6 +170,10 @@ function drawTaskbar(x: CanvasRenderingContext2D, w: number, h: number, hover: H
   x.fillStyle = "#f3ece0";
   drawMark(x, tx + 11 * k, ty + 11 * k, 22 * k);
   tx += tile + gap;
+  START_HIT.x0 = (tx - tile - gap) / w;
+  START_HIT.x1 = (tx - gap) / w;
+  START_HIT.y0 = ty / h;
+  START_HIT.y1 = (ty + tile) / h;
   SOCIAL_HITS.length = 0;
   SOCIALS.forEach((social, index) => {
     const live = social.url !== "";
@@ -205,7 +214,7 @@ function drawTaskbar(x: CanvasRenderingContext2D, w: number, h: number, hover: H
 }
 
 /** The desktop: a calm wallpaper lit from one corner, the mark in the middle, the taskbar below. */
-function screenTexture() {
+function screenTexture(os: OS) {
   const c = document.createElement("canvas");
   // the laptop's panel is a little taller than 16:10 (1.518 : 1); drawing to that shape keeps everything undistorted
   c.width = 2560;
@@ -248,7 +257,7 @@ function screenTexture() {
   t.userData.wall = copyOf(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 8;
-  paintDesktop(t, { open: false, index: 0, count: PHOTOS.length, photo: null });
+  paintDesktop(t, os);
   return t;
 }
 
@@ -256,130 +265,20 @@ function screenTexture() {
 export const PHOTOS = [
   "saf-555", "saf-559", "saf-446", "saf-321", "saf-548", "saf-402", "saf-411", "saf-447", "saf-301", "saf-433", "saf-346", "saf-360", "saf-525", "saf-509", "saf-431", "saf-323", "saf-448", "saf-568", "saf-557", "saf-267", "saf-506", "saf-542", "saf-415", "saf-403", "saf-501", "saf-407", "saf-584", "saf-581", "saf-242", "saf-439", "saf-455", "saf-246", "saf-549", "saf-571", "saf-219", "saf-409", "saf-522", "saf-296", "saf-488", "saf-461", "saf-281", "saf-598", "saf-319", "saf-413", "saf-513", "saf-575", "saf-437", "saf-586", "saf-434", "saf-552", "saf-560", "saf-591", "saf-389", "saf-236", "saf-230",
 ];
-type Desk = { open: boolean; index: number; count: number; photo: HTMLImageElement | null };
-/** Clickable spots on the desktop itself (the app icon, and the buttons of its window), as screen fractions. */
-const DESK_HITS: { action: "open" | "close" | "next" | "prev"; x0: number; y0: number; x1: number; y1: number }[] = [];
-
-/** Redraws the desktop: wallpaper, the Photos icon, and the Photos window when it is open. */
-function paintDesktop(tex: THREE.Texture, desk: Desk) {
+/** Redraws the desktop: wallpaper, then whatever the little OS has open, then the taskbar. */
+function paintDesktop(tex: THREE.Texture, os: OS) {
   const c = tex.image as HTMLCanvasElement;
   const x = c.getContext("2d")!;
-  const W = 1280;
-  const H = 843;
   x.setTransform(1, 0, 0, 1, 0, 0);
   x.drawImage(tex.userData.wall as HTMLCanvasElement, 0, 0);
-  x.setTransform(c.width / W, 0, 0, c.height / H, 0, 0);
-  DESK_HITS.length = 0;
-  const hit = (action: "open" | "close" | "next" | "prev", px: number, py: number, w: number, h: number) => DESK_HITS.push({ action, x0: px / W, y0: py / H, x1: (px + w) / W, y1: (py + h) / H });
-
-  // the app icon: a small landscape in a rounded tile, with its name underneath
-  const ix = 44;
-  const iy = 44;
-  const tile = 68;
-  const sky = x.createLinearGradient(0, iy, 0, iy + tile);
-  sky.addColorStop(0, "#f0b77c");
-  sky.addColorStop(1, "#6a89a7");
-  x.save();
-  x.beginPath();
-  x.roundRect(ix, iy, tile, tile, 16);
-  x.clip();
-  x.fillStyle = sky;
-  x.fillRect(ix, iy, tile, tile);
-  x.fillStyle = "#fbf1dc";
-  x.beginPath();
-  x.arc(ix + 48, iy + 22, 8, 0, Math.PI * 2);
-  x.fill();
-  x.fillStyle = "#202855";
-  x.beginPath();
-  x.moveTo(ix - 4, iy + tile);
-  x.lineTo(ix + 24, iy + 32);
-  x.lineTo(ix + 42, iy + 52);
-  x.lineTo(ix + 54, iy + 40);
-  x.lineTo(ix + tile + 6, iy + tile);
-  x.fill();
-  x.restore();
-  x.fillStyle = "#f3ece0";
-  x.textAlign = "center";
-  x.font = "400 15px Georgia, serif";
-  x.shadowColor = "rgba(0,0,0,0.6)";
-  x.shadowBlur = 6;
-  x.fillText("Photos", ix + tile / 2, iy + tile + 22);
-  x.shadowBlur = 0;
-  hit("open", ix - 8, iy - 8, tile + 16, tile + 40);
-
-  if (desk.open) {
-    const wx = 200;
-    const wy = 48;
-    const ww = 880;
-    const wh = 686;
-    const bar = 44;
-    x.shadowColor = "rgba(0,0,0,0.55)";
-    x.shadowBlur = 50;
-    x.shadowOffsetY = 18;
-    x.fillStyle = "#15171d";
-    roundRect(x, wx, wy, ww, wh, 14);
-    x.shadowBlur = 0;
-    x.shadowOffsetY = 0;
-    x.save();
-    x.beginPath();
-    x.roundRect(wx, wy, ww, wh, 14);
-    x.clip();
-    const px = wx;
-    const py = wy + bar;
-    const pw = ww;
-    const ph = wh - bar;
-    if (desk.photo) {
-      const k = Math.max(pw / desk.photo.width, ph / desk.photo.height);
-      const dw = desk.photo.width * k;
-      const dh = desk.photo.height * k;
-      x.drawImage(desk.photo, px + (pw - dw) / 2, py + (ph - dh) / 2, dw, dh);
-    } else {
-      x.fillStyle = "#1d2029";
-      x.fillRect(px, py, pw, ph);
-    }
-    x.fillStyle = "#1f222b";
-    x.fillRect(wx, wy, ww, bar);
-    x.restore();
-    x.fillStyle = "rgba(243,236,224,0.9)";
-    x.textAlign = "left";
-    x.font = "400 16px Georgia, serif";
-    x.fillText("Photos", wx + 18, wy + 28);
-    x.textAlign = "center";
-    x.fillStyle = "rgba(243,236,224,0.55)";
-    x.fillText(`${desk.index + 1} / ${desk.count}`, wx + ww / 2, wy + 28);
-    // close
-    x.strokeStyle = "rgba(243,236,224,0.9)";
-    x.lineWidth = 2;
-    x.lineCap = "round";
-    const cx = wx + ww - 26;
-    const cy = wy + bar / 2;
-    x.beginPath();
-    x.moveTo(cx - 6, cy - 6);
-    x.lineTo(cx + 6, cy + 6);
-    x.moveTo(cx + 6, cy - 6);
-    x.lineTo(cx - 6, cy + 6);
-    x.stroke();
-    hit("close", cx - 20, wy, 40, bar);
-    if (desk.count > 1) {
-      for (const dir of [-1, 1]) {
-        const ax = dir < 0 ? wx + 34 : wx + ww - 34;
-        const ay = py + ph / 2;
-        x.fillStyle = "rgba(15,17,22,0.6)";
-        x.beginPath();
-        x.arc(ax, ay, 22, 0, Math.PI * 2);
-        x.fill();
-        x.beginPath();
-        x.moveTo(ax - dir * 4, ay - 8);
-        x.lineTo(ax + dir * 4, ay);
-        x.lineTo(ax - dir * 4, ay + 8);
-        x.stroke();
-        hit(dir < 0 ? "prev" : "next", ax - 26, ay - 26, 52, 52);
-      }
-    }
-  }
+  x.setTransform(c.width / SCREEN.w, 0, 0, c.height / SCREEN.h, 0, 0);
+  os.draw(x, SCREEN.w, SCREEN.h);
   x.setTransform(1, 0, 0, 1, 0, 0);
-  tex.userData.bare = copyOf(c);
-  drawTaskbar(x, c.width, c.height);
+  // keep the strip under the taskbar, so the bar can be redrawn on its own when a shortcut is hovered
+  const bare = ((tex.userData.bare as HTMLCanvasElement | undefined) ??= Object.assign(document.createElement("canvas"), { width: c.width, height: c.height }));
+  const top = Math.floor(c.height * 0.86);
+  bare.getContext("2d")!.drawImage(c, 0, top, c.width, c.height - top, 0, top, c.width, c.height - top);
+  if (!os.dark) drawTaskbar(x, c.width, c.height);
   tex.needsUpdate = true;
 }
 
@@ -654,13 +553,15 @@ export type ProductScene = {
   /** Which project is on the laptop screen in the projects chapter (0-based). */
   setProject(i: number): void;
   /** Pointer position, -1..1 on both axes. */
+  setPlay(on: boolean): void;
+  key(k: string): boolean;
   setPointer(x: number, y: number): void;
   /** Resolves once the laptop and its surroundings are in the scene. */
   ready: Promise<void>;
   dispose(): void;
 };
 
-export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMotion: boolean }): ProductScene {
+export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMotion: boolean; onPlay?: (on: boolean) => void }): ProductScene {
   const coarse = window.matchMedia("(pointer: coarse)").matches;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   // a little more than the screen needs, so thin edges and highlights on the laptop stay as crisp as the type
@@ -758,7 +659,12 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
   document.fonts.load('400 40px "Zodiak"').then(() => document.fonts.load('italic 400 40px "Zodiak"')).then(drawTitle, () => {});
 
   const markMat = new THREE.MeshStandardMaterial({ color: 0x2c2d31, metalness: 0.6, roughness: 0.32 });
-  const screenMap = screenTexture();
+  const os = createOS({ photos: PHOTOS, onChange: () => repaintDesk() });
+  const screenMap = screenTexture(os);
+  const repaintDesk = () => {
+    paintDesktop(screenMap, os);
+    painted = null;
+  };
   // the projects: the current one fills the laptop screen, its neighbours hang out of focus on either side
   const projects = Array.from({ length: PROJECT_COUNT }, (_, i) => projectTextures(i));
   const gallery = new THREE.Group();
@@ -884,7 +790,7 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
   });
 
   const still = opts.reducedMotion;
-  const state = { p: 0, q: 0, mix: 0, spin: false, intro: still ? 1 : 0, px: 0, py: 0, tx: 0, ty: 0, slide: 0, slideTo: 0 };
+  const state = { p: 0, q: 0, mix: 0, spin: false, play: 0, intro: still ? 1 : 0, px: 0, py: 0, tx: 0, ty: 0, slide: 0, slideTo: 0 };
   let portrait = false;
   let lastW = 0;
   let lastH = 0;
@@ -948,23 +854,22 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
   const deskAt = (e: PointerEvent | MouseEvent) => {
     if (screenMat?.emissiveMap !== screenMap) return null;
     const at = spotAt(e);
-    return at ? DESK_HITS.find((h) => at.u >= h.x0 && at.u <= h.x1 && at.v >= h.y0 && at.v <= h.y1) ?? null : null;
+    return at ? { ...at, x: at.u * SCREEN.w, y: at.v * SCREEN.h } : null;
   };
-  const desk = { open: false, index: 0, count: PHOTOS.length, photo: null as HTMLImageElement | null };
-  const photos: (HTMLImageElement | undefined)[] = [];
-  const showPhoto = () => {
-    const i = desk.index;
-    desk.photo = photos[i]?.complete ? photos[i]! : null;
-    if (!photos[i]) {
-      const img = new Image();
-      img.onload = () => {
-        if (desk.index === i) showPhoto();
-      };
-      img.src = `/lab/product/photos/${PHOTOS[i]}.jpg`;
-      photos[i] = img;
-    }
-    paintDesktop(screenMap, desk);
-    painted = null;
+  const onStart = (at: { u: number; v: number }) => at.u >= START_HIT.x0 && at.u <= START_HIT.x1 && at.v >= START_HIT.y0 && at.v <= START_HIT.y1;
+  // The easter egg on the last page: click the closed laptop and it opens up large, square to you, to play on.
+  let playTo = 0;
+  const atEnd = () => state.mix === 0 && state.p > 5.5;
+  const onLaptop = (e: PointerEvent | MouseEvent) => {
+    const box = canvas.getBoundingClientRect();
+    ndc.set(((e.clientX - box.left) / box.width) * 2 - 1, -((e.clientY - box.top) / box.height) * 2 + 1);
+    ray.setFromCamera(ndc, camera);
+    return ray.intersectObject(laptop, true).length > 0;
+  };
+  const setPlay = (on: boolean) => {
+    if ((playTo === 1) === on) return;
+    playTo = on ? 1 : 0;
+    opts.onPlay?.(on);
   };
   let hovered = -1;
   const hover: Hover = SOCIALS.map(() => 0);
@@ -972,21 +877,37 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
   const onHover = (e: PointerEvent) => {
     const hit = shortcutAt(e);
     hovered = hit ? hit.index : -1;
-    canvas.style.cursor = hit || deskAt(e) ? "pointer" : "";
+    const at = deskAt(e);
+    const clickable = hit || (at && (os.over(at.x, at.y) || onStart(at))) || (atEnd() && !playTo && onLaptop(e));
+    canvas.style.cursor = clickable ? "pointer" : "";
   };
   const onLeave = () => {
     hovered = -1;
   };
   const onClick = (e: MouseEvent) => {
+    if (atEnd() && !playTo) {
+      if (onLaptop(e)) setPlay(true);
+      return;
+    }
     const hit = shortcutAt(e);
     if (hit) return void window.open(hit.url, "_blank", "noopener,noreferrer");
-    const spot = deskAt(e);
-    if (!spot) return;
-    if (spot.action === "open") desk.open = true;
-    else if (spot.action === "close") desk.open = false;
-    else desk.index = (desk.index + (spot.action === "next" ? 1 : -1) + desk.count) % desk.count;
-    showPhoto();
+    const at = deskAt(e);
+    if (at) {
+      if (onStart(at)) os.toggleMenu();
+      else if (!os.click(at.x, at.y)) return;
+      repaintDesk();
+      return;
+    }
+    if (playTo && !onLaptop(e)) setPlay(false);
   };
+  // right-click plants a flag in Minesweeper
+  const onContext = (e: MouseEvent) => {
+    const at = deskAt(e);
+    if (!at) return;
+    e.preventDefault();
+    if (os.click(at.x, at.y, true)) repaintDesk();
+  };
+  canvas.addEventListener("contextmenu", onContext);
   canvas.addEventListener("pointermove", onHover);
   canvas.addEventListener("pointerleave", onLeave);
   canvas.addEventListener("click", onClick);
@@ -1090,6 +1011,26 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
       f = out;
     }
 
+    // The easter egg: from lying shut on the last page the laptop swings round, opens and comes up close,
+    // square to you and big enough to play on. Leaving the page shuts it again.
+    if (playTo && !atEnd()) setPlay(false);
+    state.play += (playTo - state.play) * (still ? 1 : 0.06);
+    if (state.play > 0.001) {
+      const k = glide(0, 1, state.play);
+      const tanHalf = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+      f = { ...f };
+      f.az = mix(f.az, f.az + Math.PI, k);
+      f.el = mix(f.el, 0.06, k);
+      f.r = mix(f.r, Math.max((2.45 / (2 * tanHalf)) * 1.08, reach * 0.66), k);
+      f.x = mix(f.x, 0, k);
+      f.y = mix(f.y, 0.98, k);
+      f.lid = mix(f.lid, 104, glide(0.15, 1, state.play));
+      f.emis = mix(f.emis, 0.95, glide(0.55, 1, state.play));
+      f.proj = 0;
+      f.hang = 0;
+    }
+    if (os.tick(performance.now()) && !(f.proj > 0.5)) repaintDesk();
+
     // Intro: the lid lifts from closed to upright while the camera, which starts square above the mark,
     // lets go of it and sinks behind the laptop. From there the scroll walks the camera round to the front.
     setLid(f.lid * glide(0.2, 0.95, intro));
@@ -1122,7 +1063,7 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
     const slant = f.slant;
     const calmDown = 1 - f.rest * 0.85;
     laptop.position.y = Math.sin(t * 0.6) * 0.045 * idle * calmDown;
-    laptop.rotation.set(Math.sin(t * 0.43) * 0.012 * idle * calmDown - 0.1 * slant + state.py * 0.06, 0.3 * slant + state.px * 0.11 + Math.sin(t * 0.22) * 0.012 * idle * calmDown, Math.sin(t * 0.37) * 0.01 * idle * calmDown + 0.13 * slant);
+    laptop.rotation.set(Math.sin(t * 0.43) * 0.012 * idle * calmDown - 0.1 * slant + state.py * 0.06 * (1 - state.play), 0.3 * slant + state.px * 0.11 * (1 - state.play) + Math.sin(t * 0.22) * 0.012 * idle * calmDown, Math.sin(t * 0.37) * 0.01 * idle * calmDown + 0.13 * slant);
 
     // projects: the screen swaps from the mark to the current project, dipping to black in between
     state.slide += (state.slideTo - state.slide) * 0.075;
@@ -1138,7 +1079,7 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
         if (next !== v) moving = true;
         hover[i] = next;
       });
-      if (moving) {
+      if (moving && !(os.dark && onScreen === screenMap)) {
         repaintTaskbar(onScreen, hover);
         painted = onScreen;
       }
@@ -1220,6 +1161,13 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
     setProject(i) {
       state.slideTo = Math.min(PROJECT_COUNT - 1, Math.max(0, i));
     },
+    setPlay,
+    /** A key for whatever is open on the laptop, while it is opened up to play. Returns true when it was used. */
+    key(k) {
+      if (!playTo || !os.key(k)) return false;
+      repaintDesk();
+      return true;
+    },
     setPointer(x, y) {
       state.tx = x;
       state.ty = y;
@@ -1229,6 +1177,7 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
       canvas.removeEventListener("pointermove", onHover);
       canvas.removeEventListener("pointerleave", onLeave);
       canvas.removeEventListener("click", onClick);
+      canvas.removeEventListener("contextmenu", onContext);
       scene.traverse((o) => {
         const mesh = o as THREE.Mesh;
         mesh.geometry?.dispose();

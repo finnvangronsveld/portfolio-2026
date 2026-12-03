@@ -93,7 +93,9 @@ export default function Product() {
     const el = root.current!;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const fine = window.matchMedia("(pointer: fine)").matches;
-    const scene = createProductScene(canvas.current!, { reducedMotion: reduced });
+    // set once the page's own animation helpers exist; the scene calls it when the laptop is opened to play
+    let onPlay: (on: boolean) => void = () => {};
+    const scene = createProductScene(canvas.current!, { reducedMotion: reduced, onPlay: (on) => onPlay(on) });
     const prevBg = document.body.style.background;
 
     gsap.registerPlugin(Observer);
@@ -249,8 +251,18 @@ export default function Product() {
         else fly(0, true);
       });
       tlItems.forEach((item, n) => item.addEventListener("click", () => placeMoment(n)));
+      // the laptop opened up to play on (last page): the page's words step aside and the keys go to the laptop
+      let playing = false;
+      onPlay = (on) => {
+        playing = on;
+        gsap.to(q("[data-play-hint]"), { opacity: on ? 0.6 : 0, duration: 0.6, delay: on ? 0.8 : 0 });
+        if (CHAPTERS[index] !== "end") return;
+        if (on) hide(index);
+        else show(index, 0.5);
+      };
       const step = (dir: number) => {
         if (skipIntro) return skipIntro();
+        if (playing) return scene.setPlay(false);
         if (busy) return;
         if (CHAPTERS[index] === "timeline") {
           const next = moment + dir;
@@ -311,6 +323,11 @@ export default function Product() {
 
       Observer.create({ target: window, type: "wheel,touch", wheelSpeed: -1, tolerance: 14, preventDefault: true, lockAxis: true, onDown: () => step(-1), onUp: () => step(1), onLeft: () => step(1), onRight: () => step(-1) });
       onKey = (e) => {
+        if (playing) {
+          if (scene.key(e.key)) return e.preventDefault();
+          if (e.key === "Escape") scene.setPlay(false);
+          return;
+        }
         if (["ArrowDown", "PageDown", " ", "ArrowRight"].includes(e.key)) step(1);
         else if (["ArrowUp", "PageUp", "ArrowLeft"].includes(e.key)) step(-1);
       };
@@ -573,6 +590,10 @@ export default function Product() {
               </button>
             </p>
           </section>
+
+          <p className={s.playHint} data-play-hint aria-hidden="true">
+            Esc or click beside the laptop to close
+          </p>
 
           <nav className={s.nav} data-nav aria-label="Chapters">
             {["Home", "Meet", "About", "Features", "Projects", "Timeline"].map((label) => (
