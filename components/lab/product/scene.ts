@@ -269,10 +269,8 @@ export const PHOTOS = [
 function paintDesktop(tex: THREE.Texture, os: OS) {
   const c = tex.image as HTMLCanvasElement;
   const x = c.getContext("2d")!;
-  x.setTransform(1, 0, 0, 1, 0, 0);
-  x.drawImage(tex.userData.wall as HTMLCanvasElement, 0, 0);
   x.setTransform(c.width / SCREEN.w, 0, 0, c.height / SCREEN.h, 0, 0);
-  os.draw(x, SCREEN.w, SCREEN.h);
+  os.draw(x, SCREEN.w, SCREEN.h, () => x.drawImage(tex.userData.wall as HTMLCanvasElement, 0, 0, SCREEN.w, SCREEN.h));
   x.setTransform(1, 0, 0, 1, 0, 0);
   // keep the strip under the taskbar, so the bar can be redrawn on its own when a shortcut is hovered
   const bare = ((tex.userData.bare as HTMLCanvasElement | undefined) ??= Object.assign(document.createElement("canvas"), { width: c.width, height: c.height }));
@@ -659,7 +657,7 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
   document.fonts.load('400 40px "Zodiak"').then(() => document.fonts.load('italic 400 40px "Zodiak"')).then(drawTitle, () => {});
 
   const markMat = new THREE.MeshStandardMaterial({ color: 0x2c2d31, metalness: 0.6, roughness: 0.32 });
-  const os = createOS({ photos: PHOTOS, onChange: () => repaintDesk() });
+  const os = createOS({ photos: PHOTOS, projects: PROJECTS.map((pr) => ({ name: pr.shot, url: `https://${pr.host}` })), onChange: () => repaintDesk() });
   const screenMap = screenTexture(os);
   const repaintDesk = () => {
     paintDesktop(screenMap, os);
@@ -891,22 +889,32 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
     }
     const hit = shortcutAt(e);
     if (hit) return void window.open(hit.url, "_blank", "noopener,noreferrer");
-    const at = deskAt(e);
-    if (at) {
-      if (onStart(at)) os.toggleMenu();
-      else if (!os.click(at.x, at.y)) return;
-      repaintDesk();
-      return;
-    }
+    // everything on the screen itself was already handled when the pointer went down
+    if (deskAt(e)) return;
     if (playTo && !onLaptop(e)) setPlay(false);
   };
-  // right-click plants a flag in Minesweeper
-  const onContext = (e: MouseEvent) => {
+  // The OS works on press, drag and release, so windows can be dragged by their title bar.
+  const onDown = (e: PointerEvent) => {
+    if (shortcutAt(e)) return;
     const at = deskAt(e);
     if (!at) return;
-    e.preventDefault();
-    if (os.click(at.x, at.y, true)) repaintDesk();
+    if (onStart(at)) os.toggleMenu();
+    else if (!os.down(at.x, at.y, e.button === 2)) return;
+    repaintDesk();
   };
+  const onDrag = (e: PointerEvent) => {
+    if (!os.dragging) return;
+    const at = deskAt(e);
+    if (at) os.move(at.x, at.y, SCREEN.w, SCREEN.h);
+  };
+  const onUp = () => os.up();
+  // right-click plants a flag in Minesweeper instead of opening the browser's menu
+  const onContext = (e: MouseEvent) => {
+    if (deskAt(e)) e.preventDefault();
+  };
+  canvas.addEventListener("pointerdown", onDown);
+  canvas.addEventListener("pointermove", onDrag);
+  window.addEventListener("pointerup", onUp);
   canvas.addEventListener("contextmenu", onContext);
   canvas.addEventListener("pointermove", onHover);
   canvas.addEventListener("pointerleave", onLeave);
@@ -932,8 +940,8 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
     const showcase: Shot = { az: 0, el: 0.08, r: Math.max(9.4, reach * 0.98), x: 0, y: portrait ? 1.75 : 1.85 };
     // timeline: the lid is shut again, seen from behind and above so the mark is back, the laptop off to the left
     const closed: Shot = portrait ? { az: Math.PI + 0.35, el: 0.6, r: reach * 1.05, x: 0, y: -2.5 } : { az: Math.PI + 0.5, el: 0.5, r: 10.2, x: 2.0, y: 0.1 };
-    // the end: shut, flat and square in the middle, as if it lies on the table in front of you
-    const rest: Shot = portrait ? { az: Math.PI, el: 1.0, r: reach * 1.2, x: 0, y: 0.1 } : { az: Math.PI, el: 1.02, r: 9.4, x: 0, y: 0.05 };
+    // the end: shut, square in front of you, seen as you would from the chair at your desk
+    const rest: Shot = portrait ? { az: 0, el: 0.68, r: reach * 1.25, x: 0, y: 0.1 } : { az: 0, el: 0.62, r: 10.4, x: 0, y: 0.1 };
     const shot = blend(blend(blend(blend(blend(blend(landing, front, a), aside, b), detail, c), showcase, d), closed, e), rest, z);
     const lit = smooth(0.7, 0.98, p);
     const swap = 1 - smooth(0, 0.14, Math.abs(p - 3.45));
@@ -1011,20 +1019,19 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
       f = out;
     }
 
-    // The easter egg: from lying shut on the last page the laptop swings round, opens and comes up close,
-    // square to you and big enough to play on. Leaving the page shuts it again.
+    // The easter egg: from lying shut in front of you on the last page the lid lifts and you lean in until
+    // the screen is big enough to use. Leaving the page shuts it again.
     if (playTo && !atEnd()) setPlay(false);
     state.play += (playTo - state.play) * (still ? 1 : 0.06);
     if (state.play > 0.001) {
       const k = glide(0, 1, state.play);
       const tanHalf = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
       f = { ...f };
-      f.az = mix(f.az, f.az + Math.PI, k);
       f.el = mix(f.el, 0.06, k);
-      f.r = mix(f.r, Math.max((2.45 / (2 * tanHalf)) * 1.08, reach * 0.66), k);
+      f.r = mix(f.r, Math.max((2.45 / (2 * tanHalf)) * 0.94, reach * 0.62), k);
       f.x = mix(f.x, 0, k);
-      f.y = mix(f.y, 0.98, k);
-      f.lid = mix(f.lid, 104, glide(0.15, 1, state.play));
+      f.y = mix(f.y, 1.14, k);
+      f.lid = mix(f.lid, 99, glide(0.15, 1, state.play));
       f.emis = mix(f.emis, 0.95, glide(0.55, 1, state.play));
       f.proj = 0;
       f.hang = 0;
@@ -1178,6 +1185,9 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
       canvas.removeEventListener("pointerleave", onLeave);
       canvas.removeEventListener("click", onClick);
       canvas.removeEventListener("contextmenu", onContext);
+      canvas.removeEventListener("pointerdown", onDown);
+      canvas.removeEventListener("pointermove", onDrag);
+      window.removeEventListener("pointerup", onUp);
       scene.traverse((o) => {
         const mesh = o as THREE.Mesh;
         mesh.geometry?.dispose();
