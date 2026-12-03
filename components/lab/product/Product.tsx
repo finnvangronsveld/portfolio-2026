@@ -295,7 +295,7 @@ export default function Product() {
           </p>
 
           <p className={s.credit}>
-            Laptop model: &ldquo;HUAWEI MateBook X&rdquo; by DailyArt, CC BY-NC 4.0, adapted. Light: Poly Haven, CC0
+            Laptop model: &ldquo;Laptop (FREE)&rdquo; by Brandon Westlake, adapted. Light: Poly Haven, CC0
           </p>
 
           <div className={s.cue} data-cue aria-hidden="true">

@@ -11,26 +11,24 @@ import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 const W = 3.2;
 
 /**
- * Facts measured from the downloaded model, in its own units (x = width, y = up, z = back → front).
- * "HUAWEI MateBook X" by DailyArt (D.art), CC BY-NC. The whole laptop is one welded mesh with the lid
- * standing straight up and the wallpaper painted into its texture, so the lid is cut loose here and
- * hung on a hinge, and our own screen is laid over the painted one.
+ * Facts measured from the downloaded model, in its own units (x = width, y = front → hinge, z = up).
+ * "Laptop (FREE)" by Brandon Westlake (dr.badass2142), Sketchfab Free Standard licence. The file holds the
+ * same laptop twice, once closed and once open, vertex for vertex: whatever moved between the two is the lid,
+ * and it turned LID_BAKED degrees around the hinge line below.
  */
 const MODEL = {
-  url: "/lab/product/matebook.glb",
-  width: 2,
+  url: "/lab/product/laptop-free.glb",
+  width: 220.2,
   /** underside of the base */
-  bottom: -0.726,
-  /** the base ends at y = -0.668 and the lid starts at y = -0.599; anything above this line is lid */
-  lidFrom: -0.63,
+  bottom: -2.94,
   /** hinge line (y, z) */
-  hinge: [-0.634, -0.7185] as const,
-  /** z of the lid's outer and inner face while it stands upright */
-  lidBack: -0.727,
-  lidFront: -0.7096,
-  /** the panel inside the bezel: x from -w to w, y from y0 to y1 */
-  screen: { w: 0.978, y0: -0.585, y1: 0.708 },
+  hinge: [67.7, -0.042] as const,
+  /** with the lid closed: z of its outer face, z just inside its inner face, and the panel we lay on it */
+  lidTop: 2.49,
+  lidInside: 0.9,
+  screen: { w: 104, y0: -66, y1: 52 },
 };
+const LID_BAKED = 102.26;
 const SCALE = W / MODEL.width;
 /** Real sunset, shot near Kloppenheim: "Kloppenheim 06" from Poly Haven, CC0. */
 const ENV_URL = "/lab/product/sunset_2k.hdr";
@@ -47,8 +45,8 @@ const MARK_RECTS: [number, number, number, number][] = [
 const MARK_DOT = { cx: 7506.25, cy: 7494.33, r: 1501.02 };
 const MARK_MIN = 999.41;
 const MARK_SIZE = 8000.54;
-/** Size of the mark on the lid, in model units (the lid is 2 wide). */
-const MARK_ON_LID = 0.2;
+/** Size of the mark on the lid, in model units (the lid is 220 wide). */
+const MARK_ON_LID = 20;
 
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
 const smooth = (a: number, b: number, x: number) => {
@@ -331,7 +329,7 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
   titleTex.anisotropy = 8;
   const titleMat = new THREE.MeshBasicMaterial({ map: titleTex, transparent: true, opacity: 0, depthWrite: false });
   const backTitle = new THREE.Mesh(new THREE.PlaneGeometry(4, 1), titleMat);
-  backTitle.position.set(0, 2.5, -2.4);
+  backTitle.position.set(0, 2.28, -2.4);
   scene.add(backTitle);
   const drawTitle = () => {
     const x = titleCanvas.getContext("2d")!;
@@ -354,7 +352,7 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
   drawTitle();
   document.fonts.load('400 40px "Zodiak"').then(() => document.fonts.load('italic 400 40px "Zodiak"')).then(drawTitle, () => {});
 
-  const markMat = new THREE.MeshStandardMaterial({ color: 0x2c2d31, metalness: 0.6, roughness: 0.32 });
+  const markMat = new THREE.MeshStandardMaterial({ color: 0xd9d4cb, metalness: 0.9, roughness: 0.28 });
   const screenMap = screenTexture();
   // the projects: the current one fills the laptop screen, its neighbours hang out of focus on either side
   const projects = Array.from({ length: PROJECT_COUNT }, (_, i) => ({ sharp: projectTexture(i, false), soft: projectTexture(i, true) }));
@@ -405,9 +403,18 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
     gltf.scene.traverse((o) => {
       if ((o as THREE.Mesh).isMesh) found.push(o as THREE.Mesh);
     });
-    if (!found.length) throw new Error("laptop model: no meshes found");
+    for (const m of found) m.geometry.computeBoundingBox();
+    const tall = (m: THREE.Mesh) => m.geometry.boundingBox!.max.z - m.geometry.boundingBox!.min.z;
+    const bodies = found.filter((m) => m.geometry.attributes.position.count > 1500 && m.geometry.attributes.position.count < 2400);
+    const open = bodies.find((m) => tall(m) > 50);
+    const shut = bodies.find((m) => tall(m) < 20);
+    const keys = found.find((m) => m !== open && m !== shut);
+    if (!open || !shut || !open.geometry.index) throw new Error("laptop model: expected parts not found");
+
+    // model space → scene: z is up in the file, and the hinge side points away from the viewer
     const holder = new THREE.Group();
     holder.scale.setScalar(SCALE);
+    holder.rotation.x = -Math.PI / 2;
     holder.position.y = -MODEL.bottom * SCALE;
     laptop.add(holder);
     const [hy, hz] = MODEL.hinge;
@@ -416,76 +423,79 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
     const lidParts = new THREE.Group();
     lidParts.position.set(0, -hy, -hz);
     lidHinge.add(lidParts);
+    // a frame in which the lid is described as if it were closed
+    const closed = new THREE.Group();
+    closed.rotation.x = -THREE.MathUtils.degToRad(LID_BAKED);
+    lidHinge.add(closed);
 
-    for (const mesh of found) {
-      const mat = mesh.material as THREE.MeshPhysicalMaterial;
-      mat.emissiveIntensity = 0; // the painted-in wallpaper no longer glows
-      // the maker's wordmark sits on the lid in every texture (colour, gloss, relief); in each of them,
-      // paint the plain lid surface from just beside it back over it
-      const clean = (tex: THREE.Texture | null) => {
-        if (!tex || tex.userData.cleaned) return tex;
-        const img = tex.image as CanvasImageSource & { width: number; height: number };
-        const c = document.createElement("canvas");
-        c.width = img.width;
-        c.height = img.height;
-        const x = c.getContext("2d")!;
-        x.drawImage(img, 0, 0);
-        const k = c.width / 1024;
-        const [r, g, b] = x.getImageData(Math.round(150 * k), Math.round(195 * k), 1, 1).data;
-        x.fillStyle = `rgb(${r},${g},${b})`;
-        x.fillRect(215 * k, 165 * k, 160 * k, 60 * k);
-        const out = new THREE.CanvasTexture(c);
-        out.flipY = tex.flipY;
-        out.colorSpace = tex.colorSpace;
-        out.wrapS = tex.wrapS;
-        out.wrapT = tex.wrapT;
-        out.channel = tex.channel;
-        out.anisotropy = 8;
-        out.userData.cleaned = true;
-        return out;
-      };
-      mat.map = clean(mat.map);
-      mat.roughnessMap = mat.metalnessMap = clean(mat.roughnessMap);
-      mat.normalMap = clean(mat.normalMap);
-      const geo = mesh.geometry;
-      const pos = geo.attributes.position;
-      const index = geo.index;
-      if (!index) throw new Error("laptop model: expected indexed geometry");
-      // every triangle that lies wholly above the top of the base belongs to the lid
-      const lid: number[] = [];
-      const base: number[] = [];
-      for (let t = 0; t < index.count; t += 3) {
-        const a = index.getX(t);
-        const b = index.getX(t + 1);
-        const c = index.getX(t + 2);
-        (Math.min(pos.getY(a), pos.getY(b), pos.getY(c)) > MODEL.lidFrom ? lid : base).push(a, b, c);
-      }
-      for (const [tris, parent] of [[lid, lidParts], [base, holder]] as const) {
-        if (!tris.length) continue;
-        const part = new THREE.BufferGeometry();
-        for (const name of Object.keys(geo.attributes)) part.setAttribute(name, geo.attributes[name]);
-        part.setIndex(tris);
-        const m = new THREE.Mesh(part, mat);
-        m.castShadow = m.receiveShadow = true;
-        parent.add(m);
-      }
+    // The maker's made-up wordmark sits on the lid and above the screen, in every texture. In each of them,
+    // paste a clean piece of the same surface from right beside it over the two spots.
+    const mat = open.material as THREE.MeshStandardMaterial;
+    const clean = (tex: THREE.Texture | null) => {
+      if (!tex || tex.userData.cleaned) return tex;
+      const img = tex.image as CanvasImageSource & { width: number; height: number };
+      const c = document.createElement("canvas");
+      c.width = img.width;
+      c.height = img.height;
+      const x = c.getContext("2d")!;
+      x.drawImage(img, 0, 0);
+      const k = c.width / 4096;
+      for (const [px, py, pw, ph, from] of [[3150, 780, 260, 440, 520], [1120, 860, 160, 280, 420]] as const)
+        x.drawImage(c, px * k, (py + from) * k, pw * k, ph * k, px * k, py * k, pw * k, ph * k);
+      const out = new THREE.CanvasTexture(c);
+      out.flipY = tex.flipY;
+      out.colorSpace = tex.colorSpace;
+      out.wrapS = tex.wrapS;
+      out.wrapT = tex.wrapT;
+      out.channel = tex.channel;
+      out.anisotropy = 8;
+      out.userData.cleaned = true;
+      return out;
+    };
+    mat.map = clean(mat.map);
+    mat.roughnessMap = mat.metalnessMap = clean(mat.roughnessMap);
+    mat.normalMap = clean(mat.normalMap);
+
+    // split the open laptop: every triangle whose corners all moved between "closed" and "open" is lid
+    const geo = open.geometry;
+    const index = geo.index!;
+    const a0 = shut.geometry.attributes.position;
+    const a1 = geo.attributes.position;
+    const moved = (i: number) => Math.abs(a0.getY(i) - a1.getY(i)) + Math.abs(a0.getZ(i) - a1.getZ(i)) > 0.01;
+    const lid: number[] = [];
+    const base: number[] = [];
+    for (let t = 0; t < index.count; t += 3) {
+      const a = index.getX(t);
+      const b = index.getX(t + 1);
+      const c = index.getX(t + 2);
+      (moved(a) && moved(b) && moved(c) ? lid : base).push(a, b, c);
+    }
+    for (const [tris, parent] of [[lid, lidParts], [base, holder]] as const) {
+      const part = new THREE.BufferGeometry();
+      for (const name of Object.keys(geo.attributes)) part.setAttribute(name, geo.attributes[name]);
+      part.setIndex(tris);
+      const m = new THREE.Mesh(part, mat);
+      m.castShadow = m.receiveShadow = true;
+      parent.add(m);
+    }
+    if (keys) {
+      const k = new THREE.Mesh(keys.geometry, keys.material);
+      k.castShadow = k.receiveShadow = true;
+      holder.add(k);
     }
 
-    // our own screen over the painted one
+    // our own screen, almost edge to edge, on the inside of the lid
     const sc = MODEL.screen;
     screenMat = new THREE.MeshStandardMaterial({ color: 0x000000, roughness: 0.3, metalness: 0, envMapIntensity: 0.12, emissive: 0xffffff, emissiveMap: screenMap, emissiveIntensity: 0 });
     const display = new THREE.Mesh(new THREE.PlaneGeometry(sc.w * 2, sc.y1 - sc.y0), screenMat);
-    display.position.set(0, (sc.y0 + sc.y1) / 2, MODEL.lidFront + 0.003);
-    lidParts.add(display);
-    // the strip under the panel carries the maker's name and a sliver of the old wallpaper: cover it in black glass
-    const chin = new THREE.Mesh(new THREE.PlaneGeometry(sc.w * 2 + 0.03, 0.085), new THREE.MeshStandardMaterial({ color: 0x050506, roughness: 0.3, metalness: 0, envMapIntensity: 0.3 }));
-    chin.position.set(0, sc.y0 - 0.03, MODEL.lidFront + 0.005);
-    lidParts.add(chin);
+    display.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 0, -1)));
+    display.position.set(0, (sc.y0 + sc.y1) / 2 - hy, MODEL.lidInside - hz);
+    closed.add(display);
 
-    // the mark sits on the outside of the lid, upright when you stand behind the open laptop
-    mark.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, -1)));
-    mark.position.set(0, 0.06, MODEL.lidBack - 0.0015);
-    lidParts.add(mark);
+    // the mark on the outside of the lid, upright when you stand behind the open laptop
+    mark.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 0, 1)));
+    mark.position.set(0, -hy, MODEL.lidTop + 0.12 - hz);
+    closed.add(mark);
   });
 
   const sky = new HDRLoader().setDataType(THREE.FloatType).loadAsync(ENV_URL).then((tex) => {
@@ -563,8 +573,7 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
     const a = glide(0, 1, p);
     const b = glide(1, 2, p);
     const lidOpen = mix(mix(0, 97, glide(0.2, 0.95, intro)), 106, a);
-    // the lid stands upright in the model, so 90 degrees open is its rest position
-    lidHinge.rotation.x = THREE.MathUtils.degToRad(90 - lidOpen);
+    lidHinge.rotation.x = THREE.MathUtils.degToRad(LID_BAKED - lidOpen);
     laptop.updateMatrixWorld(true);
     mark.getWorldPosition(markPos);
     mark.getWorldQuaternion(markQ);
@@ -628,7 +637,7 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
     // the look per chapter: moody against the light on the landing, softer and more out of focus behind the text
     const calm = smooth(0.2, 0.9, p);
     titleMat.opacity = smooth(0.6, 1, p) * (1 - smooth(1, 1.35, p));
-    backTitle.position.y = 2.5 + (1 - smooth(0.55, 1, p)) * 0.25;
+    backTitle.position.y = 2.28 + (1 - smooth(0.55, 1, p)) * 0.25;
     backTitle.scale.setScalar(portrait ? 0.62 : 1);
     skyMat.uniforms.uCalm.value = calm;
     // from the third chapter on: about is blue, features green, projects lilac, blending as you move
