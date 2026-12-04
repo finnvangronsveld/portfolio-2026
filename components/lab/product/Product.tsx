@@ -28,21 +28,21 @@ const SIDE = [
     nav: "Interests",
     eyebrow: "Interests",
     title: "What keeps me busy.",
-    facts: ["Cars. [Which ones, and why?]", "Gaming. [What do you play?]", "Hardstyle. [Favourite artists or festivals?]", "[3D model to come: a dark green 911 Turbo S]"],
+    facts: ["Cars. [Which ones, and why?]", "Gaming. [What do you play?]", "Hardstyle. [Favourite artists or festivals?]"],
   },
   {
     id: "photography",
     nav: "Photography",
     eyebrow: "Photography and travel",
     title: "Shot on a Sony a7 III.",
-    facts: ["Morocco, 2023.", "South Korea, 2023, for the World Scout Jamboree.", "Bali and Java, 2024.", "South Africa, 2026.", "[What do you like to photograph? 3D model to come: the camera]"],
+    facts: ["Morocco, 2023.", "South Korea, 2023, for the World Scout Jamboree.", "Bali and Java, 2024.", "South Africa, 2026.", "[What do you like to photograph?]"],
   },
   {
     id: "music",
     nav: "Music",
     eyebrow: "Music",
     title: "Behind the decks.",
-    facts: ["DJ since September 2023.", "ATLAZ Records, my own business since February 2026.", "[What do you play, and where? 3D model to come: a turntable]"],
+    facts: ["DJ since September 2023.", "ATLAZ Records, my own business since February 2026.", "[What do you play, and where?]"],
   },
 ];
 
@@ -799,6 +799,9 @@ export default function Product() {
           <details className={s.credit}>
             <summary>Credits</summary>
             <p>Laptop model: &ldquo;Laptop (Dell XPS)&rdquo; by LagzDesign, CC BY 4.0, adapted.</p>
+            <p>Car: &ldquo;2021 Porsche 911 Turbo S (992)&rdquo; by Ddiaz Design, CC BY-NC-SA 4.0, repainted.</p>
+            <p>Camera: &ldquo;Sony A7iii&rdquo; by me_blender, CC BY 4.0.</p>
+            <p>Turntable: &ldquo;MK2 1210 Turntable - Old&rdquo; by GRIP420, CC BY 4.0.</p>
           </details>
 
           <div className={s.cue} data-cue aria-hidden="true">

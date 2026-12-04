@@ -238,3 +238,4 @@
 @media (max-width: 800px) {
   .back { right: auto; left: clamp(16px, 3vw, 40px); top: calc(max(14px, env(safe-area-inset-top)) + 50px); }
 }
+.root[data-side] .credit { opacity: 0.5; pointer-events: auto; }
