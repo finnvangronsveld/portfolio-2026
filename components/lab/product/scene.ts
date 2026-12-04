@@ -425,7 +425,7 @@ function moteTexture() {
 const SKY = /* glsl */ `
 precision highp float;
 varying vec2 vUv;
-uniform float uTime, uAspect, uCalm, uGain, uFloodOn;
+uniform float uTime, uAspect, uCalm, uGain, uFloodOn, uNight, uLite;
 uniform vec2 uFloodAt;
 uniform vec3 uFlood;
 float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -468,7 +468,7 @@ void main(){
   room = mix(room, mix(uFlood, vec3(1.), .3), lightAmt);
   // a little life in the still rooms: soft motes of light drifting up, in the lamp's colour, each breathing at its own pace
   float motes = 0.;
-  for (int i = 0; i < 3; i++) {
+  if (uLite < .5) for (int i = 0; i < 3; i++) {
     float fi = float(i);
     vec2 q = p * (4.5 + fi * 3.2) + vec2(uTime * .012 * (1. + fi) + fi * 5.3, -uTime * (.035 + .02 * fi));
     vec2 id = floor(q);
@@ -480,7 +480,17 @@ void main(){
   room = mix(room, mix(uFlood, vec3(1.), .2), clamp(motes, 0., 1.) * .55);
   float gr = hash(floor(gl_FragCoord.xy / 1.5) + floor(uTime * 14.) * 7.) - .5;
   room += gr * .034 * clamp(amt + lightAmt, 0., 1.);
-  gl_FragColor = vec4(pre(mix(sky, room, uCalm)), 1.);
+  // night (the 404): a black room with one lamp overhead; its beam hangs in the dusty air above the laptop
+  vec2 top = vec2(uFloodAt.x - .1, .62);
+  vec2 axis = normalize(uFloodAt - top);
+  vec2 rel = p - top;
+  float along = dot(rel, axis);
+  float side = dot(rel, vec2(-axis.y, axis.x));
+  float wide = .05 + along * .36;
+  float haze = .7 + .3 * noise(side * 7. + along * 3. + uTime * .06);
+  float beam = exp(-pow(side / wide, 2.) * 1.5) * smoothstep(-.05, .3, along) / (1. + along * 1.1) * haze;
+  vec3 night = vec3(1., .92, .8) * beam * .17;
+  gl_FragColor = vec4(pre(mix(mix(sky, room, uCalm), night, uNight)), 1.);
 }`;
 
 /**
@@ -564,6 +574,8 @@ export type ProductScene = {
   setProject(i: number): void;
   /** Pointer position, -1..1 on both axes. */
   setPlay(on: boolean): void;
+  /** "low" = fewer pixels, no smoothing passes, no glow; "high" = everything; "auto" = full, stepping down when slow. */
+  setQuality(q: Quality): void;
   key(k: string): boolean;
   setPointer(x: number, y: number): void;
   /** Resolves once the laptop and its surroundings are in the scene. */
@@ -571,7 +583,20 @@ export type ProductScene = {
   dispose(): void;
 };
 
-export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMotion: boolean; onPlay?: (on: boolean) => void; onProgress?: (done: number) => void }): ProductScene {
+export type Quality = "auto" | "high" | "low";
+
+export type NightShow = {
+  /** A small canvas that hangs in the air above the closed laptop, drawn in light on nothing. */
+  canvas: HTMLCanvasElement;
+  /** Called every frame with the seconds since the last one; returns true when the canvas changed. */
+  draw(dt: number): boolean;
+};
+
+export function createProductScene(
+  canvas: HTMLCanvasElement,
+  opts: { reducedMotion: boolean; onPlay?: (on: boolean) => void; onProgress?: (done: number) => void; /** "auto" starts at full quality and steps down by itself when frames come too slowly. */ quality?: Quality; onQuality?: (low: boolean) => void; /** The 404: everything dark, one lamp on the closed laptop. */ night?: NightShow },
+): ProductScene {
+  const night = opts.night;
   // how much of the two big downloads (laptop model, light) has arrived, for the loading line
   const got = { model: 0, sky: 0 };
   const report = () => opts.onProgress?.(Math.min(0.94, got.model * 0.25 + got.sky * 0.69));
@@ -582,13 +607,15 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
   const coarse = window.matchMedia("(pointer: coarse)").matches;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   // a little more than the screen needs, so thin edges and highlights on the laptop stay as crisp as the type
-  renderer.setPixelRatio(coarse ? Math.min(window.devicePixelRatio, 2) : Math.min(Math.max(window.devicePixelRatio, 1) * 1.4, 2.6));
+  const fullRatio = coarse ? Math.min(window.devicePixelRatio, 2) : Math.min(Math.max(window.devicePixelRatio, 1) * 1.4, 2.6);
+  renderer.setPixelRatio(fullRatio);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
   // lens glow: only what is brighter than white blooms (the sun, the lit mark, the screen)
-  const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType, samples: Math.min(renderer.capabilities.maxSamples, coarse ? 4 : 8) }));
+  const fullSamples = Math.min(renderer.capabilities.maxSamples, coarse ? 4 : 8);
+  const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType, samples: fullSamples }));
   const bloom = new UnrealBloomPass(new THREE.Vector2(2, 2), 0.24, 0.8, 1.2);
 
   const scene = new THREE.Scene();
@@ -619,7 +646,7 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
   const skyMat = new THREE.ShaderMaterial({
     depthTest: false,
     depthWrite: false,
-    uniforms: { uTime: { value: 0 }, uAspect: { value: 1 }, uCalm: { value: 0 }, uGain: { value: 1 }, uFloodOn: { value: 0 }, uFloodAt: { value: new THREE.Vector2() }, uFlood: { value: new THREE.Vector3(1, 1, 1) } },
+    uniforms: { uTime: { value: 0 }, uAspect: { value: 1 }, uCalm: { value: 0 }, uGain: { value: 1 }, uFloodOn: { value: 0 }, uNight: { value: night ? 1 : 0 }, uLite: { value: 0 }, uFloodAt: { value: new THREE.Vector2() }, uFlood: { value: new THREE.Vector3(1, 1, 1) } },
     vertexShader: "varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 1., 1.); }",
     fragmentShader: SKY,
   });
@@ -714,8 +741,63 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
   dot.position.set((MARK_DOT.cx - MARK_MIN) * k - MARK_ON_LID / 2, MARK_ON_LID / 2 - (MARK_DOT.cy - MARK_MIN) * k, 0);
   mark.add(dot);
 
+  // The 404's own things: a lamp straight overhead, a desk for its pool of light to fall on, a small
+  // light inside the mark, and the picture that hangs in the air above the lid.
+  const LAMP = new THREE.Vector3(0.5, 6.4, 0.9);
+  let lamp: THREE.SpotLight | null = null;
+  let glow: THREE.PointLight | null = null;
+  let desk: THREE.Mesh | null = null;
+  let show: THREE.Mesh | null = null;
+  let showTex: THREE.CanvasTexture | null = null;
+  if (night) {
+    lamp = new THREE.SpotLight(0xffe6c8, 20, 16, 0.36, 1, 1.6);
+    lamp.position.copy(LAMP);
+    lamp.target.position.set(0, 0, 0);
+    lamp.castShadow = true;
+    lamp.shadow.mapSize.setScalar(coarse ? 1024 : 2048);
+    lamp.shadow.bias = -0.0005;
+    lamp.shadow.normalBias = 0.02;
+    lamp.shadow.radius = 7;
+    scene.add(lamp, lamp.target);
+    glow = new THREE.PointLight(0x9cc2ff, 0.5, 2.6, 1.6);
+    scene.add(glow);
+    desk = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.MeshStandardMaterial({ color: 0x8d837a, roughness: 0.9, metalness: 0, envMapIntensity: 0 }));
+    desk.rotation.x = -Math.PI / 2;
+    desk.receiveShadow = true;
+    scene.add(desk);
+    showTex = new THREE.CanvasTexture(night.canvas);
+    showTex.colorSpace = THREE.SRGBColorSpace;
+    showTex.magFilter = THREE.NearestFilter;
+    showTex.minFilter = THREE.LinearFilter;
+    showTex.generateMipmaps = false;
+    show = new THREE.Mesh(
+      new THREE.PlaneGeometry(1, night.canvas.height / night.canvas.width),
+      new THREE.MeshBasicMaterial({ map: showTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xbcd4ff }),
+    );
+    show.renderOrder = 5;
+    scene.add(show);
+    // the beam itself, hanging in the dusty air: a cone of faint light, brightest seen through its middle
+    const tall = LAMP.length();
+    const beam = new THREE.Mesh(
+      new THREE.ConeGeometry(Math.tan(0.36) * tall, tall, 64, 1, true),
+      new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        vertexShader: "varying vec3 vN; varying vec3 vV; varying float vH; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); vH = uv.y; gl_Position = projectionMatrix * mv; }",
+        fragmentShader: "varying vec3 vN; varying vec3 vV; varying float vH; void main(){ float through = pow(abs(dot(normalize(vN), normalize(vV))), 2.2); float fall = smoothstep(0., .5, vH) * smoothstep(1., .72, vH); gl_FragColor = vec4(vec3(1., .9, .76) * through * fall * .16, 1.); }",
+      }),
+    );
+    beam.position.copy(LAMP).multiplyScalar(0.5);
+    beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), LAMP.clone().normalize());
+    beam.renderOrder = 4;
+    scene.add(beam);
+    sun.castShadow = false;
+    scene.environmentIntensity = 0.05;
+  }
+
   // dust in the low sun
-  const DUST = coarse ? 60 : 140;
+  const DUST = (coarse ? 60 : 140) * (night ? 3 : 1);
   const dustPos = new Float32Array(DUST * 3);
   const dustSeed = new Float32Array(DUST);
   for (let i = 0; i < DUST; i++) {
@@ -723,10 +805,19 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
     dustPos[i * 3 + 1] = Math.random() * 5 - 1.5;
     dustPos[i * 3 + 2] = (Math.random() - 0.5) * 14;
     dustSeed[i] = Math.random();
+    if (night) {
+      // at night the dust only shows where the lamp's beam passes: a cone that widens towards the desk
+      const y = Math.random() * 4.6;
+      const reachOut = (0.35 + (LAMP.y - y) * 0.36) * Math.sqrt(Math.random());
+      const turn = Math.random() * Math.PI * 2;
+      dustPos[i * 3] = Math.cos(turn) * reachOut;
+      dustPos[i * 3 + 1] = y;
+      dustPos[i * 3 + 2] = Math.sin(turn) * reachOut;
+    }
   }
   const dustGeo = new THREE.BufferGeometry();
   dustGeo.setAttribute("position", new THREE.BufferAttribute(dustPos, 3));
-  const dustMat = new THREE.PointsMaterial({ map: moteTexture(), size: 0.05, transparent: true, depthWrite: false, opacity: 0.6, color: 0xffe2b8 });
+  const dustMat = new THREE.PointsMaterial({ map: moteTexture(), size: night ? 0.045 : 0.05, transparent: true, depthWrite: false, opacity: 0.6, color: 0xffe2b8 });
   const dust = new THREE.Points(dustGeo, dustMat);
   dust.frustumCulled = false;
   scene.add(dust);
@@ -797,6 +888,10 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
     holder.rotation.y = -Math.PI / 2;
     holder.scale.setScalar(SCALE);
     laptop.add(holder);
+    if (desk) {
+      setLid(0);
+      desk.position.y = new THREE.Box3().setFromObject(laptop).min.y - 0.004;
+    }
   });
 
   const sky = new HDRLoader().setDataType(THREE.FloatType).loadAsync(ENV_URL, share("sky", 5_700_000)).then((tex) => {
@@ -823,7 +918,7 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
   });
 
   const still = opts.reducedMotion;
-  const state = { p: 0, q: 0, mix: 0, spin: false, play: 0, intro: still ? 1 : 0, px: 0, py: 0, tx: 0, ty: 0, slide: 0, slideTo: 0 };
+  const state = { p: 0, q: 0, mix: 0, spin: false, play: 0, intro: still || night ? 1 : 0, px: 0, py: 0, tx: 0, ty: 0, slide: 0, slideTo: 0 };
   let portrait = false;
   let lastW = 0;
   let lastH = 0;
@@ -851,6 +946,32 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
     reach = 5.3 / (2 * tan * camera.aspect);
     // the close-up: the mark fills about a third of the narrow side of the screen
     macro = (MARK_ON_LID * SCALE) / 0.3 / (2 * tan * Math.min(1, camera.aspect));
+  }
+
+  // Quality steps: 0 = everything, 1 = fewer pixels and lighter smoothing, 2 = plain: screen-resolution or
+  // less, no smoothing passes, no glow, no shadow from the sun, no drifting motes.
+  let tier = 0;
+  let auto = true;
+  let slow = 0;
+  let quick = 0;
+  function setTier(n: number) {
+    tier = n;
+    const dpr = Math.max(window.devicePixelRatio, 1);
+    renderer.setPixelRatio(n === 0 ? fullRatio : n === 1 ? Math.min(fullRatio, dpr * 1.1, 1.5) : Math.min(dpr, 1));
+    const samples = n === 0 ? fullSamples : n === 1 ? Math.min(fullSamples, 4) : 0;
+    composer.renderTarget1.samples = samples;
+    composer.renderTarget2.samples = samples;
+    bloom.enabled = n < 2;
+    sun.castShadow = n < 2 && !night;
+    skyMat.uniforms.uLite.value = n < 2 ? 0 : 1;
+    lastW = 0;
+    fit();
+    opts.onQuality?.(n === 2);
+  }
+  function setQuality(q: Quality) {
+    auto = q === "auto";
+    slow = quick = 0;
+    setTier(q === "low" ? 2 : 0);
   }
 
   const target = new THREE.Vector3();
@@ -1020,7 +1141,8 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
       return;
     }
     const t = (now - t0) / 1000;
-    const idle = still ? 0 : 1;
+    const idle = still || night ? 0 : 1;
+    const drift = still ? 0 : 1;
     const { intro } = state;
     state.px += (state.tx - state.px) * 0.05;
     state.py += (state.ty - state.py) * 0.05;
@@ -1052,6 +1174,11 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
         out.calm = Math.max(out.calm, pass * 0.92);
       }
       f = out;
+    }
+
+    if (night) {
+      // one fixed picture: shut, seen from behind and a little above so the mark faces you, low in the frame
+      f = { ...frameAt(5), az: Math.PI + 0.38, el: portrait ? 0.4 : 0.34, r: portrait ? reach * 1.3 : Math.max(11, reach * 1.1), x: 0, y: portrait ? 0.7 : 0.35, lid: 0, slant: 0, rest: 1, emis: 0, hang: 0, proj: 0, calm: 1, floodOn: 0, titleO: 0, expo: 1, mMetal: 0.1, mRough: 0.6, mEnv: 0.2 };
     }
 
     // The easter egg: from lying shut in front of you on the last page the lid lifts and you lean in until
@@ -1151,7 +1278,7 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
     skyMat.uniforms.uCalm.value = calm;
     floodNow.set(f.fr, f.fg, f.fb);
     const floodOn = f.floodOn;
-    floodAt.set(0, 1.1, 0).applyMatrix4(laptop.matrixWorld).project(camera);
+    floodAt.set(0, night ? 0.1 : 1.1, 0).applyMatrix4(laptop.matrixWorld).project(camera);
     skyMat.uniforms.uFlood.value.copy(floodNow);
     skyMat.uniforms.uFloodOn.value = floodOn;
     skyMat.uniforms.uFloodAt.value.set(floodAt.x * 0.5 * camera.aspect, floodAt.y * 0.5);
@@ -1170,18 +1297,52 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
     renderer.toneMappingExposure = f.expo;
     skyMat.uniforms.uGain.value = 1 / renderer.toneMappingExposure;
 
+    // too slow for too long: step the quality down (never back up by itself, that would only flicker)
+    const gapMs = (t - lastT) * 1000;
+    if (auto && tier < 2 && gapMs < 400 && document.visibilityState === "visible" && state.intro >= 1) {
+      if (gapMs > 26) slow++;
+      else quick++;
+      if (slow + quick >= 50) {
+        if (slow > 30) setTier(tier + 1);
+        slow = quick = 0;
+      }
+    }
     const dt = Math.min(0.05, t - lastT);
     lastT = t;
+    if (night && lamp && glow && show && showTex) {
+      // the lamp is the only light; the mark gives off a little of its own and breathes
+      sun.intensity = 0;
+      fill.intensity = 0;
+      const breath = still ? 1 : 0.86 + 0.14 * Math.sin(t * 1.1) + (Math.sin(t * 23) > 0.985 ? -0.25 : 0);
+      markMat.emissive.setRGB(0.5, 0.68, 1);
+      markMat.emissiveIntensity = 1.9 * breath;
+      glow.position.copy(markPos).addScaledVector(markOut, 0.22);
+      glow.intensity = 0.55 * breath;
+      bloom.strength = 0.5;
+      bloom.radius = 0.85;
+      bloom.threshold = 1.15;
+      dustMat.opacity = 0.3;
+      dustMat.color.set(0xffe9cf);
+      grade.uniforms.uMood.value = 1;
+      // the picture in the air: always facing you, as wide as the screen allows, bobbing a little
+      const wide = Math.min(4.6, 2 * f.r * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect * 0.8);
+      show.scale.setScalar(wide);
+      show.position.set(0, (portrait ? 1.7 : 1.5) + (still ? 0 : Math.sin(t * 0.7) * 0.04), 0);
+      show.quaternion.copy(camera.quaternion);
+      (show.material as THREE.MeshBasicMaterial).opacity = still ? 0.9 : 0.86 + 0.08 * Math.sin(t * 3.1) - (Math.sin(t * 17) > 0.99 ? 0.3 : 0);
+      if (night.draw(still ? 0 : dt)) showTex.needsUpdate = true;
+    }
     for (let i = 0; i < DUST; i++) {
-      let y = dustPos[i * 3 + 1] + dt * (0.03 + dustSeed[i] * 0.05) * idle;
-      if (y > 3.5) y -= 5;
+      let y = dustPos[i * 3 + 1] + dt * (0.03 + dustSeed[i] * 0.05) * drift * (night ? 0.5 : 1);
+      if (y > (night ? 4.6 : 3.5)) y -= night ? 4.6 : 5;
       dustPos[i * 3 + 1] = y;
-      dustPos[i * 3] += Math.sin(t * 0.3 + dustSeed[i] * 20) * 0.0007 * idle;
+      dustPos[i * 3] += Math.sin(t * 0.3 + dustSeed[i] * 20) * 0.0007 * drift;
     }
     dustGeo.attributes.position.needsUpdate = true;
 
     composer.render();
   }
+  if (opts.quality && opts.quality !== "auto") setQuality(opts.quality);
   raf = requestAnimationFrame(tick);
 
   return {
@@ -1204,6 +1365,7 @@ export function createProductScene(canvas: HTMLCanvasElement, opts: { reducedMot
       state.slideTo = Math.min(PROJECT_COUNT - 1, Math.max(0, i));
     },
     setPlay,
+    setQuality,
     /** A key for whatever is open on the laptop, while it is opened up to play. Returns true when it was used. */
     key(k) {
       if (!playTo || !os.key(k)) return false;

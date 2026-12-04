@@ -98,13 +98,36 @@ export default function Product() {
     const fine = window.matchMedia("(pointer: fine)").matches;
     // set once the page's own animation helpers exist; the scene calls it when the laptop is opened to play
     let onPlay: (on: boolean) => void = () => {};
+    // the visitor's own choice wins and is remembered; without one the scene watches its frame rate and decides
+    const saved = (() => {
+      try {
+        return window.localStorage.getItem("product-graphics");
+      } catch {
+        return null;
+      }
+    })();
+    const lowButton = el.querySelector<HTMLButtonElement>("[data-low]");
     const scene = createProductScene(canvas.current!, {
       reducedMotion: reduced,
+      quality: saved === "low" || saved === "high" ? saved : "auto",
+      onQuality: (low) => {
+        // in the plain mode the glass bar and the blend with the page go too: both are costly on weak graphics chips
+        el.toggleAttribute("data-lite", low);
+        lowButton?.setAttribute("aria-pressed", String(low));
+      },
       onPlay: (on) => onPlay(on),
       // the line under the mark fills as the model and the light arrive
       onProgress: (done) => el.querySelector<HTMLElement>("[data-load] b")?.style.setProperty("transform", `scaleX(${done})`),
     });
     const prevBg = document.body.style.background;
+    const onLow = () => {
+      const next = lowButton?.getAttribute("aria-pressed") === "true" ? "high" : "low";
+      try {
+        window.localStorage.setItem("product-graphics", next);
+      } catch {}
+      scene.setQuality(next);
+    };
+    lowButton?.addEventListener("click", onLow);
 
     gsap.registerPlugin(Observer);
 
@@ -603,6 +626,10 @@ export default function Product() {
             <i />
             <span>07</span>
           </p>
+
+          <button type="button" className={s.low} data-low aria-pressed="false">
+            Low graphics
+          </button>
 
           <details className={s.credit}>
             <summary>Credits</summary>

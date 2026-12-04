@@ -208,3 +208,12 @@
 @media (prefers-reduced-motion: reduce) {
   .cue i::after { animation: none; }
 }
+
+/* plain graphics: a switch in the corner, and no glass bending behind the menu */
+.low { position: absolute; left: clamp(16px, 3vw, 40px); bottom: max(14px, env(safe-area-inset-bottom)); z-index: 6; appearance: none; border: 0; background: transparent; padding: 8px 0; display: inline-flex; align-items: center; gap: 8px; cursor: pointer; color: var(--ink); font: 400 10px/1 var(--serif); letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.5; transition: opacity 0.3s ease; }
+.low::before { content: ""; width: 7px; height: 7px; border-radius: 50%; border: 1px solid currentColor; transition: background-color 0.3s ease; }
+.low[aria-pressed="true"] { opacity: 0.85; }
+.low[aria-pressed="true"]::before { background: currentColor; }
+.low:hover { opacity: 1; }
+.low:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+.root[data-lite] .nav { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgb(244 241 236 / 0.86); }
