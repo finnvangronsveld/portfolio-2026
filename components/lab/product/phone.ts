@@ -9,16 +9,17 @@ import * as THREE from "three";
 
 export const PHONE = { w: 71.9, h: 152.7, d: 8.4 };
 
-const CORNER = 10.4;
+const CORNER = 12;
 const EDGE = 1.15;
-const BAR = { w: 64.6, h: 23.6, y: PHONE.h / 2 - 25.8, out: 3.1, rim: 1.5 };
+// measured on Google's own product photo of the Olive phone (back view)
+const BAR = { w: 66.5, h: 25, y: 50.6, out: 4.1, rim: 1.45 };
 /** Lenses left to right as seen from the back: ultrawide, main, telephoto; then the light. */
 const LENSES = [
-  { x: -21.6, r: 4.3 },
-  { x: -6.9, r: 6.3 },
-  { x: 8.0, r: 5.0 },
+  { x: -23.3, r: 4.4 },
+  { x: -7.6, r: 6.4 },
+  { x: 8.4, r: 5.0 },
 ];
-const LIGHT = { x: 21.0, r: 2.9 };
+const LIGHT = { x: 21.15, r: 3.25 };
 
 function roundedRect(w: number, h: number, r: number) {
   const s = new THREE.Shape();
@@ -77,6 +78,23 @@ function satinTexture() {
   return t;
 }
 
+/** Product photos light the back from above; this keeps that soft top-to-bottom falloff in any light. */
+function falloffTexture() {
+  const c = document.createElement("canvas");
+  c.width = 4;
+  c.height = 256;
+  const x = c.getContext("2d")!;
+  const g = x.createLinearGradient(0, 0, 0, 256);
+  g.addColorStop(0, "#ffffff");
+  g.addColorStop(0.3, "#f4f4f2");
+  g.addColorStop(1, "#a9aba2");
+  x.fillStyle = g;
+  x.fillRect(0, 0, 4, 256);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 /** The letter on the back, as a mask: white where the glossy mark is. */
 function markTexture() {
   const c = document.createElement("canvas");
@@ -84,17 +102,60 @@ function markTexture() {
   const x = c.getContext("2d")!;
   x.fillStyle = "#000";
   x.fillRect(0, 0, 512, 512);
+  const R = 236;
+  const T = 96;
   x.strokeStyle = "#fff";
   x.fillStyle = "#fff";
-  x.lineWidth = 92;
+  x.lineWidth = T;
   x.lineCap = "butt";
-  // an open ring, with the bar that closes it running in from the right
+  // from the cut at the upper right, over the top and all the way round to the middle of the right side
   x.beginPath();
-  x.arc(256, 256, 176, -0.62, Math.PI * 2 - 0.02 - 0.62 - 0.5, false);
+  x.arc(256, 256, R - T / 2, -0.72, 0.02, true);
   x.stroke();
-  x.fillRect(256, 214, 222, 86);
+  // the bar that runs in from the right, its end following the outer circle
+  x.save();
+  x.beginPath();
+  x.arc(256, 256, R, 0, Math.PI * 2);
+  x.clip();
+  x.fillRect(262, 256 - T * 0.44, 260, T * 0.88 + T * 0.06);
+  x.restore();
   const t = new THREE.CanvasTexture(c);
   t.anisotropy = 8;
+  return t;
+}
+
+/** What you see when you look into a camera lens: black glass, faint rings, and a blue-violet glint off the coatings. */
+function lensTexture() {
+  const c = document.createElement("canvas");
+  c.width = c.height = 256;
+  const x = c.getContext("2d")!;
+  x.fillStyle = "#020203";
+  x.fillRect(0, 0, 256, 256);
+  for (const [r, a] of [[118, 0.1], [96, 0.07], [70, 0.09], [44, 0.06]] as const) {
+    x.strokeStyle = `rgba(190,200,230,${a})`;
+    x.lineWidth = 2.5;
+    x.beginPath();
+    x.arc(128, 128, r, 0, Math.PI * 2);
+    x.stroke();
+  }
+  const glint = (cx: number, cy: number, r: number, color: string) => {
+    const g = x.createRadialGradient(cx, cy, 0, cx, cy, r);
+    g.addColorStop(0, color);
+    g.addColorStop(1, "rgba(0,0,0,0)");
+    x.fillStyle = g;
+    x.beginPath();
+    x.arc(128, 128, 96, 0, Math.PI * 2);
+    x.fill();
+  };
+  glint(112, 150, 62, "rgba(70,82,190,0.75)");
+  glint(150, 118, 40, "rgba(120,70,170,0.5)");
+  glint(100, 104, 18, "rgba(150,170,255,0.55)");
+  x.fillStyle = "#010102";
+  x.beginPath();
+  x.arc(128, 128, 20, 0, Math.PI * 2);
+  x.fill();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
 
@@ -119,13 +180,13 @@ export function createPhone(): Phone {
   };
 
   // polished aluminium, in the pale champagne the Olive phone has
-  const metal = keep(new THREE.MeshStandardMaterial({ color: 0xd9cda6, metalness: 1, roughness: 0.13 }));
+  const metal = keep(new THREE.MeshStandardMaterial({ color: 0xf3e8cc, metalness: 1, roughness: 0.27, envMapIntensity: 2.1 }));
   // satin-matte glass: a soft sheen rather than a mirror, the colour sitting under a thin clear layer
   const satin = keep(satinTexture());
   const back = keep(
-    new THREE.MeshPhysicalMaterial({ color: 0x979d7d, metalness: 0, roughness: 0.5, roughnessMap: satin, clearcoat: 0.12, clearcoatRoughness: 0.55, sheen: 0.5, sheenRoughness: 0.55, sheenColor: new THREE.Color(0xd8d6b4), envMapIntensity: 0.55 }),
+    new THREE.MeshPhysicalMaterial({ color: 0x7c8166, map: keep(falloffTexture()), metalness: 0, roughness: 0.52, roughnessMap: satin, clearcoat: 0.1, clearcoatRoughness: 0.6, envMapIntensity: 0.8, sheen: 0.35, sheenRoughness: 0.5, sheenColor: new THREE.Color(0xb9bf9c) }),
   );
-  const blackGlass = keep(new THREE.MeshPhysicalMaterial({ color: 0x050506, metalness: 0, roughness: 0.04, clearcoat: 1, clearcoatRoughness: 0.03 }));
+  const blackGlass = keep(new THREE.MeshPhysicalMaterial({ color: 0x030304, metalness: 0, roughness: 0.05, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 0.35 }));
   const dark = keep(new THREE.MeshStandardMaterial({ color: 0x0a0a0b, metalness: 0.2, roughness: 0.45 }));
 
   // body: the frame all the way round, with the glass plates laid into its two faces
@@ -154,14 +215,14 @@ export function createPhone(): Phone {
   const display = new THREE.Mesh(keep(plate(sw, sh, CORNER - inset - border)), screenMat);
   display.position.z = PHONE.d / 2 + 0.04;
   group.add(display);
-  const hole = new THREE.Mesh(keep(new THREE.CircleGeometry(1.85, 40)), keep(new THREE.MeshStandardMaterial({ color: 0x020203, roughness: 0.15, metalness: 0.6 })));
-  hole.position.set(0, PHONE.h / 2 - 7.4, PHONE.d / 2 + 0.06);
+  const hole = new THREE.Mesh(keep(new THREE.CircleGeometry(2.25, 40)), keep(new THREE.MeshStandardMaterial({ color: 0x020203, roughness: 0.15, metalness: 0.6 })));
+  hole.position.set(0, PHONE.h / 2 - 7.95, PHONE.d / 2 + 0.06);
   group.add(hole);
 
   // the mark on the back: glossy on the matte glass
   const mark = new THREE.Mesh(
-    keep(new THREE.PlaneGeometry(13.8, 13.8)),
-    keep(new THREE.MeshPhysicalMaterial({ color: 0xece3c4, metalness: 0.45, roughness: 0.14, alphaMap: keep(markTexture()), transparent: true, depthWrite: false })),
+    keep(new THREE.PlaneGeometry(13.6 * (512 / 472), 13.6 * (512 / 472))),
+    keep(new THREE.MeshPhysicalMaterial({ color: 0xd4c69c, metalness: 0.7, roughness: 0.22, alphaMap: keep(markTexture()), transparent: true, depthWrite: false })),
   );
   mark.rotation.y = Math.PI;
   mark.position.set(0, -1.2, -PHONE.d / 2 - 0.05);
@@ -172,24 +233,22 @@ export function createPhone(): Phone {
   bar.position.set(0, BAR.y, -PHONE.d / 2);
   bar.rotation.y = Math.PI;
   group.add(bar);
-  const wall = new THREE.Mesh(keep(slab(BAR.w, BAR.h, BAR.h / 2, BAR.out * 2, 0.55)), [metal, metal]);
+  const wall = new THREE.Mesh(keep(slab(BAR.w, BAR.h, BAR.h / 2, BAR.out * 2, 1.3)), [metal, metal]);
   bar.add(wall);
   const glass = new THREE.Mesh(keep(plate(BAR.w - BAR.rim * 2, BAR.h - BAR.rim * 2, BAR.h / 2 - BAR.rim)), blackGlass);
   glass.position.z = BAR.out + 0.02;
   bar.add(glass);
-  const ringMat = keep(new THREE.MeshStandardMaterial({ color: 0x26262a, metalness: 0.9, roughness: 0.28 }));
-  const irisMat = keep(new THREE.MeshPhysicalMaterial({ color: 0x1a1d3d, metalness: 0.9, roughness: 0.1, iridescence: 0.3, iridescenceIOR: 1.4, iridescenceThicknessRange: [380, 460], envMapIntensity: 1.2 }));
-  const pupilMat = keep(new THREE.MeshStandardMaterial({ color: 0x010102, metalness: 0.4, roughness: 0.12 }));
+  const lensMat = keep(new THREE.MeshStandardMaterial({ map: keep(lensTexture()), metalness: 0.3, roughness: 0.12, envMapIntensity: 0.5 }));
   for (const lens of LENSES) {
-    const ring = new THREE.Mesh(keep(new THREE.RingGeometry(lens.r * 0.78, lens.r, 64)), ringMat);
-    const iris = new THREE.Mesh(keep(new THREE.CircleGeometry(lens.r * 0.78, 64)), irisMat);
-    const pupil = new THREE.Mesh(keep(new THREE.CircleGeometry(lens.r * 0.36, 48)), pupilMat);
-    ring.position.set(lens.x, 0, BAR.out + 0.035);
-    iris.position.set(lens.x, 0, BAR.out + 0.03);
-    pupil.position.set(lens.x, 0, BAR.out + 0.04);
-    bar.add(ring, iris, pupil);
+    const eye = new THREE.Mesh(keep(new THREE.CircleGeometry(lens.r, 64)), lensMat);
+    eye.position.set(lens.x, 0, BAR.out + 0.035);
+    bar.add(eye);
   }
-  const lightMat = keep(new THREE.MeshStandardMaterial({ color: 0xf2f0ea, roughness: 0.35, metalness: 0, emissive: 0xffffff, emissiveIntensity: 0 }));
+  // the small microphone opening in the glass
+  const mic = new THREE.Mesh(keep(new THREE.CircleGeometry(0.42, 24)), keep(new THREE.MeshStandardMaterial({ color: 0x1b1b1d, roughness: 0.6 })));
+  mic.position.set(13.6, 5.6, BAR.out + 0.035);
+  bar.add(mic);
+  const lightMat = keep(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4, metalness: 0, emissive: 0xffffff, emissiveIntensity: 0.25 }));
   const light = new THREE.Mesh(keep(new THREE.CircleGeometry(LIGHT.r, 48)), lightMat);
   light.position.set(LIGHT.x, 0, BAR.out + 0.035);
   bar.add(light);
@@ -197,13 +256,28 @@ export function createPhone(): Phone {
   // buttons on the right-hand side as you hold it: the short power key above the long volume key
   const key = (from: number, to: number) => {
     const len = to - from;
-    const k = new THREE.Mesh(keep(slab(2.6, len, 1.2, 1.3, 0.5)), [metal, metal]);
+    const k = new THREE.Mesh(keep(slab(3.0, len, 1.45, 1.3, 0.5)), [metal, metal]);
     k.rotation.y = Math.PI / 2;
     k.position.set(PHONE.w / 2 - 0.2, PHONE.h / 2 - (from + to) / 2, 0);
     group.add(k);
   };
-  key(43.5, 53.5);
-  key(62, 83);
+  key(42.5, 54.2);
+  key(61.7, 82.7);
+  // the antenna breaks: thin plastic lines across the metal band
+  const line = keep(new THREE.MeshStandardMaterial({ color: 0xcdc4ae, metalness: 0.1, roughness: 0.55 }));
+  const flat = PHONE.d - 2 * EDGE;
+  for (const y of [51, -61.5])
+    for (const side of [-1, 1]) {
+      const band = new THREE.Mesh(keep(new THREE.BoxGeometry(0.08, 1.2, flat)), line);
+      band.position.set(side * (PHONE.w / 2 + 0.005), y, 0);
+      group.add(band);
+    }
+  for (const x of [-17.5, 17.5])
+    for (const side of [-1, 1]) {
+      const band = new THREE.Mesh(keep(new THREE.BoxGeometry(1.2, 0.08, flat)), line);
+      band.position.set(x, side * (PHONE.h / 2 + 0.005), 0);
+      group.add(band);
+    }
   // charging port in the bottom edge
   const port = new THREE.Mesh(keep(slab(8.6, 2.7, 1.3, 0.6, 0.2)), [dark, dark]);
   port.rotation.x = Math.PI / 2;
