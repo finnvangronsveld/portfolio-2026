@@ -219,3 +219,22 @@
 .root[data-lite] .nav { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgb(244 241 236 / 0.86); }
 /* on a phone the menu fills the top row, so the switch sits just under it */
 @media (max-width: 800px) { .low { top: calc(max(14px, env(safe-area-inset-top)) + 50px); } }
+
+/* the personal side story: its door on About, its own menu, the way back, and the label by the pointer */
+.more { display: none; margin-top: clamp(18px, 3vh, 30px); background: transparent; font-family: var(--serif); cursor: pointer; }
+.root[data-personal] .more { display: inline-flex; }
+.root:not([data-side]) .nav [data-side-go], .root[data-side] .nav [data-go] { display: none; }
+.root[data-side] .nav button[data-active] { background: rgb(255 255 255 / 0.2); box-shadow: 0 1px 2px rgb(0 0 0 / 0.2); }
+.root[data-side][data-lite] .nav { background: rgb(22 32 24 / 0.82); }
+.back { position: absolute; z-index: 4; top: calc(max(14px, env(safe-area-inset-top)) + 5px); right: calc(50% + var(--nav-half, 200px) + 10px); appearance: none; display: inline-flex; align-items: center; gap: 7px; min-height: 34px; padding: 0 14px 0 11px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--ink) 40%, transparent); background: rgb(255 255 255 / 0.08); color: var(--ink); font: 400 13px/1 var(--serif); cursor: pointer; opacity: 0; visibility: hidden; transition: opacity 0.6s ease, visibility 0.6s, background-color 0.3s ease, color 0.3s ease; }
+.back svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; transition: transform 0.3s ease; }
+.root[data-side] .back { opacity: 1; visibility: visible; }
+.back:hover { background: var(--ink); color: #1c241d; }
+.back:hover svg { transform: translateX(-2px); }
+.back:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+.facts li[data-todo] { opacity: 0.55; font-style: normal; font-size: 0.86em; letter-spacing: 0.02em; }
+.tip { position: fixed; z-index: 8; left: var(--tip-x, 0); top: var(--tip-y, 0); margin: 0; translate: 16px 18px; padding: 7px 11px; border-radius: 8px; background: rgb(16 22 17 / 0.82); color: #f3efe6; font: 400 12px/1 "Satoshi", system-ui, sans-serif; letter-spacing: 0.02em; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity 0.25s ease; }
+.tip[data-on] { opacity: 1; }
+@media (max-width: 800px) {
+  .back { right: auto; left: clamp(16px, 3vw, 40px); top: calc(max(14px, env(safe-area-inset-top)) + 50px); }
+}

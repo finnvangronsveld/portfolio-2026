@@ -9,6 +9,43 @@ import s from "./product.module.css";
 
 const FONTS = ["zodiak@400,401", "satoshi@400,500"].map((f) => `https://api.fontshare.com/v2/css?f[]=${f}&display=swap`);
 
+/** The personal side story, reached from About. Text in [brackets] is still to come from Finn. */
+const SIDE = [
+  {
+    id: "personal",
+    nav: "Personal",
+    eyebrow: "More about me",
+    title: "Meet Finn, for real.",
+    facts: [
+      "A scout my whole life: I learned to walk at camp, where my parents were the cooks.",
+      "Fifteen years in by now, four of them as a leader.",
+      "World Scout Jamboree 2023, South Korea.",
+      "[More about you outside school and work?]",
+    ],
+  },
+  {
+    id: "interests",
+    nav: "Interests",
+    eyebrow: "Interests",
+    title: "What keeps me busy.",
+    facts: ["Cars. [Which ones, and why?]", "Gaming. [What do you play?]", "Hardstyle. [Favourite artists or festivals?]", "[3D model to come: a dark green 911 Turbo S]"],
+  },
+  {
+    id: "photography",
+    nav: "Photography",
+    eyebrow: "Photography and travel",
+    title: "Shot on a Sony a7 III.",
+    facts: ["Morocco, 2023.", "South Korea, 2023, for the World Scout Jamboree.", "Bali and Java, 2024.", "South Africa, 2026.", "[What do you like to photograph? 3D model to come: the camera]"],
+  },
+  {
+    id: "music",
+    nav: "Music",
+    eyebrow: "Music",
+    title: "Behind the decks.",
+    facts: ["DJ since September 2023.", "ATLAZ Records, my own business since February 2026.", "[What do you play, and where? 3D model to come: a turntable]"],
+  },
+];
+
 function Words({ text, accent }: { text: string; accent?: string }) {
   return (
     <>
@@ -118,7 +155,16 @@ export default function Product() {
       onPlay: (on) => onPlay(on),
       // the line under the mark fills as the model and the light arrive
       onProgress: (done) => el.querySelector<HTMLElement>("[data-load] b")?.style.setProperty("transform", `scaleX(${done})`),
+      // what the pointer is over in the side story: a small label next to the cursor
+      onProp: (label) => {
+        const tip = el.querySelector<HTMLElement>("[data-tip]");
+        if (!tip) return;
+        if (label) tip.textContent = label;
+        tip.toggleAttribute("data-on", !!label);
+      },
     });
+    // the side story is still being filled in: its door only shows with ?personal in the address
+    if (new URLSearchParams(window.location.search).has("personal")) el.setAttribute("data-personal", "");
     const prevBg = document.body.style.background;
     const onLow = () => {
       const next = lowButton?.getAttribute("aria-pressed") === "true" ? "high" : "low";
@@ -132,6 +178,11 @@ export default function Product() {
     gsap.registerPlugin(Observer);
 
     // the laptop leans a little towards the pointer; scrolling stays in charge
+    const onTip = (e: PointerEvent) => {
+      el.style.setProperty("--tip-x", `${e.clientX}px`);
+      el.style.setProperty("--tip-y", `${e.clientY}px`);
+    };
+    window.addEventListener("pointermove", onTip);
     const onMove = (e: PointerEvent) => scene.setPointer((e.clientX / window.innerWidth) * 2 - 1, (e.clientY / window.innerHeight) * 2 - 1);
     if (fine && !reduced) window.addEventListener("pointermove", onMove);
 
@@ -291,8 +342,75 @@ export default function Product() {
         if (on) hide(index);
         else show(index, 0.5);
       };
+      // ── the personal side story ──────────────────────────────────────────────────────────────────
+      // From About: the laptop shuts and leaves, the room turns to green dusk, the menu swaps to the side
+      // story's own pages, and a Back button beside it leads to About again.
+      let side = -1;
+      const sideAt = { v: 0, page: 0 };
+      const sideWords = (i: number) => q(`[data-side-page='${SIDE[i].id}'] [data-word]`);
+      const sideExtras = (i: number) => q(`[data-side-page='${SIDE[i].id}'] [data-rule], [data-side-page='${SIDE[i].id}'] [data-fade]`);
+      SIDE.forEach((_, i) => {
+        gsap.set(sideWords(i), { opacity: 0 });
+        gsap.set(sideExtras(i), { opacity: 0 });
+      });
+      const showSide = (i: number, delay = 0) => {
+        const w = sideWords(i);
+        gsap.fromTo(w, { opacity: 0, filter: blur(18), y: reduced ? 0 : 14 }, { opacity: 1, filter: "blur(0px)", y: 0, duration: 1.1, ease: "power2.out", stagger: Math.min(0.14, 2 / w.length), delay, overwrite: true });
+        gsap.to(sideExtras(i), { opacity: 1, scaleX: 1, duration: 1.4, ease: "sine.out", delay: delay + 0.5, overwrite: true });
+      };
+      const hideSide = (i: number) => {
+        gsap.to(sideWords(i), { opacity: 0, filter: blur(18), y: reduced ? 0 : -10, duration: 0.45, ease: "sine.in", stagger: 0.01, overwrite: true });
+        gsap.to(sideExtras(i), { opacity: 0, duration: 0.5, overwrite: true });
+      };
+      const applySide = () => {
+        scene.setSide(sideAt.v, sideAt.page);
+        look(gsap.utils.interpolate(lightAt(story.p), 0, sideAt.v), story.p);
+      };
+      const sideChrome = (page: number) => {
+        q("[data-side-go]").forEach((b, i) => b.toggleAttribute("data-active", i === page));
+        q("[data-side-page]").forEach((c, i) => c.toggleAttribute("data-current", i === page));
+        const counter = q("[data-counter]")[0];
+        if (counter) counter.textContent = page < 0 ? `0${index + 1}` : `0${page + 1}`;
+        const total = q("[data-total]")[0];
+        if (total) total.textContent = page < 0 ? "07" : `0${SIDE.length}`;
+      };
+      const enterSide = () => {
+        if (busy || side >= 0 || CHAPTERS[index] !== "about") return;
+        busy = true;
+        side = 0;
+        hide(index);
+        q("[data-chapter]").forEach((c) => c.removeAttribute("data-current"));
+        el.setAttribute("data-side", "");
+        sideChrome(0);
+        gsap.to(sideAt, { v: 1, duration: reduced ? 0.01 : 2.3, ease: "power2.inOut", onUpdate: applySide, onComplete: () => { busy = false; } });
+        showSide(0, reduced ? 0 : 1.3);
+      };
+      const goSide = (next: number) => {
+        if (busy || side < 0 || next === side || next < 0 || next >= SIDE.length) return;
+        busy = true;
+        hideSide(side);
+        side = next;
+        sideChrome(next);
+        gsap.to(sideAt, { page: next, duration: reduced ? 0.01 : 1.4, ease: "power2.inOut", onUpdate: applySide, onComplete: () => { busy = false; } });
+        showSide(next, reduced ? 0 : 0.7);
+      };
+      const leaveSide = () => {
+        if (busy || side < 0) return;
+        busy = true;
+        hideSide(side);
+        sideChrome(-1);
+        el.removeAttribute("data-side");
+        chrome(index);
+        gsap.to(sideAt, { v: 0, duration: reduced ? 0.01 : 2, ease: "power2.inOut", onUpdate: applySide, onComplete: () => { side = -1; sideAt.page = 0; scene.setSide(0, 0); busy = false; } });
+        show(index, reduced ? 0 : 1.1);
+      };
+      q("[data-more]")[0]?.addEventListener("click", enterSide);
+      q("[data-back]")[0]?.addEventListener("click", leaveSide);
+      q("[data-side-go]").forEach((b, i) => b.addEventListener("click", () => goSide(i)));
+
       const step = (dir: number) => {
         if (skipIntro) return skipIntro();
+        if (side >= 0) return goSide(side + dir);
         if (playing) return scene.setPlay(false);
         if (busy) return;
         if (CHAPTERS[index] === "timeline") {
@@ -345,6 +463,8 @@ export default function Product() {
         mapEl.setAttribute("href", c.toDataURL());
         mapEl.setAttribute("width", String(w));
         mapEl.setAttribute("height", String(h));
+        // the Back button sits just left of the bar, wherever the bar's edge is
+        el.style.setProperty("--nav-half", `${w / 2}px`);
       };
       lens();
       const sized = new ResizeObserver(() => { lens(); placeMoment(moment, true); });
@@ -359,6 +479,9 @@ export default function Product() {
           if (e.key === "Escape") scene.setPlay(false);
           return;
         }
+        if (side >= 0 && e.key === "Escape") return leaveSide();
+        // a focused button keeps its own space bar
+        if (e.key === " " && (e.target as HTMLElement | null)?.closest?.("button, a")) return;
         if (["ArrowDown", "PageDown", " ", "ArrowRight"].includes(e.key)) step(1);
         else if (["ArrowUp", "PageUp", "ArrowLeft"].includes(e.key)) step(-1);
       };
@@ -388,6 +511,7 @@ export default function Product() {
 
     return () => {
       window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointermove", onTip);
       if (onKey) window.removeEventListener("keydown", onKey);
       unwatch?.();
       ctx.revert();
@@ -491,6 +615,12 @@ export default function Product() {
                   <Words text="A scout for fifteen years, a leader for four. Photography on the side." />
                 </li>
               </ul>
+              <button type="button" className={`${s.visit} ${s.more}`} data-more data-fade>
+                More about me
+                <svg viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M3 8h10M9 4l4 4-4 4" />
+                </svg>
+              </button>
             </div>
           </section>
 
@@ -603,6 +733,36 @@ export default function Product() {
             </p>
           </section>
 
+          {SIDE.map((page) => (
+            <section key={page.id} className={`${s.chapter} ${s.about}`} data-side-page={page.id}>
+              <div className={s.aboutText}>
+                <p className={s.eyebrow}>
+                  <Words text={page.eyebrow} />
+                </p>
+                <h2 className={s.aboutTitle}>
+                  <Words text={page.title} />
+                </h2>
+                <i className={s.rule} data-rule />
+                <ul className={s.facts}>
+                  {page.facts.map((fact) => (
+                    <li key={fact} data-todo={fact.includes("[") ? "" : undefined}>
+                      <Words text={fact} />
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </section>
+          ))}
+
+          <p className={s.tip} data-tip aria-hidden="true" />
+
+          <button type="button" className={s.back} data-back>
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M13 8H3M7 4 3 8l4 4" />
+            </svg>
+            Back
+          </button>
+
           <p className={s.playHint} data-play-hint aria-hidden="true">
             Esc or click beside the laptop to close
           </p>
@@ -611,6 +771,11 @@ export default function Product() {
             {["Home", "Meet", "About", "Features", "Projects", "Timeline"].map((label) => (
               <button key={label} type="button" data-go>
                 {label}
+              </button>
+            ))}
+            {SIDE.map((page) => (
+              <button key={page.id} type="button" data-side-go>
+                {page.nav}
               </button>
             ))}
           </nav>
@@ -624,7 +789,7 @@ export default function Product() {
           <p className={s.counter} data-ui aria-hidden="true">
             <span data-counter>01</span>
             <i />
-            <span>07</span>
+            <span data-total>07</span>
           </p>
 
           <button type="button" className={s.low} data-low aria-pressed="false">

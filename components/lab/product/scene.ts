@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { createPhone, studioReflections, PHONE, type Phone } from "./phone";
 import { createOS, type OS } from "./os";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { HDRLoader } from "three/examples/jsm/loaders/HDRLoader.js";
@@ -425,7 +426,7 @@ function moteTexture() {
 const SKY = /* glsl */ `
 precision highp float;
 varying vec2 vUv;
-uniform float uTime, uAspect, uCalm, uGain, uFloodOn, uNight, uLite;
+uniform float uTime, uAspect, uCalm, uGain, uFloodOn, uNight, uLite, uSide;
 uniform vec2 uFloodAt;
 uniform vec3 uFlood;
 float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -490,7 +491,11 @@ void main(){
   float haze = .7 + .3 * noise(side * 7. + along * 3. + uTime * .06);
   float beam = exp(-pow(side / wide, 2.) * 1.5) * smoothstep(-.05, .3, along) / (1. + along * 1.1) * haze;
   vec3 night = vec3(1., .92, .8) * beam * .17;
-  gl_FragColor = vec4(pre(mix(mix(sky, room, uCalm), night, uNight)), 1.);
+  // the personal side story: the landing's air again, shafts and all, but in the green of a wood at dusk
+  vec3 wood = mix(vec3(.17, .28, .19), vec3(.52, .70, .47), lit);
+  wood = mix(wood, vec3(.10, .17, .115), smoothstep(.05, -.7, p.y) * .5);
+  wood += vec3(.78, .95, .68) * bands * reach * .14;
+  gl_FragColor = vec4(pre(mix(mix(mix(sky, room, uCalm), wood, uSide), night, uNight)), 1.);
 }`;
 
 /**
@@ -576,6 +581,8 @@ export type ProductScene = {
   setPlay(on: boolean): void;
   /** "low" = fewer pixels, no smoothing passes, no glow; "high" = everything; "auto" = full, stepping down when slow. */
   setQuality(q: Quality): void;
+  /** The personal side story: 0 = the main story, 1 = fully there; `page` is which of its pages (may be in between two). */
+  setSide(amount: number, page: number): void;
   key(k: string): boolean;
   setPointer(x: number, y: number): void;
   /** Resolves once the laptop and its surroundings are in the scene. */
@@ -594,7 +601,7 @@ export type NightShow = {
 
 export function createProductScene(
   canvas: HTMLCanvasElement,
-  opts: { reducedMotion: boolean; onPlay?: (on: boolean) => void; onProgress?: (done: number) => void; /** "auto" starts at full quality and steps down by itself when frames come too slowly. */ quality?: Quality; onQuality?: (low: boolean) => void; /** The 404: everything dark, one lamp on the closed laptop. */ night?: NightShow },
+  opts: { reducedMotion: boolean; onPlay?: (on: boolean) => void; onProgress?: (done: number) => void; /** "auto" starts at full quality and steps down by itself when frames come too slowly. */ quality?: Quality; onQuality?: (low: boolean) => void; /** What the pointer is over in the personal side story ("Pixel 11 Pro"), or null. */ onProp?: (label: string | null) => void; /** The 404: everything dark, one lamp on the closed laptop. */ night?: NightShow },
 ): ProductScene {
   const night = opts.night;
   // how much of the two big downloads (laptop model, light) has arrived, for the loading line
@@ -647,7 +654,7 @@ export function createProductScene(
   const skyMat = new THREE.ShaderMaterial({
     depthTest: false,
     depthWrite: false,
-    uniforms: { uTime: { value: 0 }, uAspect: { value: 1 }, uCalm: { value: 0 }, uGain: { value: 1 }, uFloodOn: { value: 0 }, uNight: { value: night ? 1 : 0 }, uLite: { value: 0 }, uFloodAt: { value: new THREE.Vector2() }, uFlood: { value: new THREE.Vector3(1, 1, 1) } },
+    uniforms: { uTime: { value: 0 }, uAspect: { value: 1 }, uCalm: { value: 0 }, uGain: { value: 1 }, uFloodOn: { value: 0 }, uNight: { value: night ? 1 : 0 }, uLite: { value: 0 }, uSide: { value: 0 }, uFloodAt: { value: new THREE.Vector2() }, uFlood: { value: new THREE.Vector3(1, 1, 1) } },
     vertexShader: "varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 1., 1.); }",
     fragmentShader: SKY,
   });
@@ -919,7 +926,7 @@ export function createProductScene(
   });
 
   const still = opts.reducedMotion;
-  const state = { p: 0, q: 0, mix: 0, spin: false, play: 0, intro: still || night ? 1 : 0, px: 0, py: 0, tx: 0, ty: 0, slide: 0, slideTo: 0 };
+  const state = { side: 0, sidePage: 0, p: 0, q: 0, mix: 0, spin: false, play: 0, intro: still || night ? 1 : 0, px: 0, py: 0, tx: 0, ty: 0, slide: 0, slideTo: 0 };
   let portrait = false;
   let lastW = 0;
   let lastH = 0;
@@ -951,6 +958,52 @@ export function createProductScene(
     // the close-up: the mark fills about a third of the narrow side of the screen
     macro = (MARK_ON_LID * SCALE) / 0.3 / (2 * tan * Math.min(1, camera.aspect));
   }
+
+  // The personal side story swaps the laptop for other things, one per page. They are only built when the
+  // visitor first goes there. (Page 1: the phone. The other pages' objects are still to come.)
+  const props: ({ group: THREE.Group; label: string; size: number } | null)[] = [null, null, null, null];
+  let phone: Phone | null = null;
+  let propOver: string | null = null;
+  const paintPhone = () => {
+    if (!phone) return;
+    const c = phone.screen;
+    const x = c.getContext("2d")!;
+    const g = x.createLinearGradient(0, 0, c.width, c.height);
+    g.addColorStop(0, "#c8cfb0");
+    g.addColorStop(0.45, "#6f7a5c");
+    g.addColorStop(1, "#1d2419");
+    x.fillStyle = g;
+    x.fillRect(0, 0, c.width, c.height);
+    const now = new Date();
+    x.fillStyle = "rgba(255,255,255,0.92)";
+    x.textAlign = "center";
+    x.font = '500 190px "Satoshi", system-ui, sans-serif';
+    x.fillText(`${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`, c.width / 2, 470);
+    x.font = '400 44px "Satoshi", system-ui, sans-serif';
+    x.fillText(now.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }), c.width / 2, 250);
+    phone.refresh();
+  };
+  let phoneClock = 0;
+  const buildProps = () => {
+    if (phone) return;
+    phone = createPhone(studioReflections(renderer));
+    phone.setLight(0xb8f5c0, 0.5);
+    const holder = new THREE.Group();
+    holder.add(phone.group);
+    holder.visible = false;
+    scene.add(holder);
+    props[0] = { group: holder, label: "Pixel 11 Pro · my phone", size: (W * 1.02) / PHONE.h };
+    paintPhone();
+    phoneClock = window.setInterval(paintPhone, 30_000);
+  };
+  const propAt = (e: PointerEvent | MouseEvent) => {
+    const now = props[Math.round(state.sidePage)];
+    if (state.side < 0.9 || !now) return null;
+    const box = canvas.getBoundingClientRect();
+    ndc.set(((e.clientX - box.left) / box.width) * 2 - 1, -((e.clientY - box.top) / box.height) * 2 + 1);
+    ray.setFromCamera(ndc, camera);
+    return ray.intersectObject(now.group, true).length > 0 ? now.label : null;
+  };
 
   // Quality steps: 0 = everything, 1 = fewer pixels and lighter smoothing, 2 = plain: screen-resolution or
   // less, no smoothing passes, no glow, no shadow from the sun, no drifting motes.
@@ -1034,6 +1087,11 @@ export function createProductScene(
   const hover: Hover = SOCIALS.map(() => 0);
   let painted: THREE.Texture | null = null;
   const onHover = (e: PointerEvent) => {
+    const over = propAt(e);
+    if (over !== propOver) {
+      propOver = over;
+      opts.onProp?.(over);
+    }
     const hit = shortcutAt(e);
     hovered = hit ? hit.index : -1;
     const at = deskAt(e);
@@ -1042,6 +1100,10 @@ export function createProductScene(
   };
   const onLeave = () => {
     hovered = -1;
+    if (propOver) {
+      propOver = null;
+      opts.onProp?.(null);
+    }
   };
   const onClick = (e: MouseEvent) => {
     if (atEnd() && !playTo) {
@@ -1203,6 +1265,16 @@ export function createProductScene(
       f.proj = 0;
       f.hang = 0;
     }
+    // Personal side story: the laptop shuts and leaves to the side, the room turns to green dusk.
+    const side = glide(0, 1, state.side);
+    if (side > 0) {
+      f = { ...f };
+      f.lid = mix(f.lid, 0, glide(0, 0.55, state.side));
+      f.emis *= 1 - glide(0, 0.3, state.side);
+      f.floodOn *= 1 - side;
+      f.titleO *= 1 - side;
+      f.hang *= 1 - side;
+    }
     if (os.tick(performance.now()) && !(f.proj > 0.5)) repaintDesk();
 
     // Intro: the lid lifts from closed to upright while the camera, which starts square above the mark,
@@ -1237,6 +1309,22 @@ export function createProductScene(
     const slant = f.slant;
     const calmDown = 1 - f.rest * 0.85;
     laptop.position.y = Math.sin(t * 0.6) * 0.045 * idle * calmDown;
+    // leaving for the side story: off to the right of the picture and a little away from you
+    const away = glide(0.3, 1, state.side);
+    laptop.position.x = (Math.cos(f.az) * 9 - Math.sin(f.az) * 3) * away;
+    laptop.position.z = (-Math.sin(f.az) * 9 - Math.cos(f.az) * 3) * away;
+    laptop.visible = away < 0.999;
+    // its replacement drops in where the laptop was and turns slowly; changing page, one leaves upwards as the next rises
+    const arrive = glide(0.35, 1, state.side);
+    props.forEach((prop, i) => {
+      if (!prop) return;
+      const rel = i - state.sidePage;
+      prop.group.visible = side > 0.01 && Math.abs(rel) < 1.3;
+      if (!prop.group.visible) return;
+      prop.group.scale.setScalar(prop.size);
+      prop.group.position.set(0, 1.15 - rel * 5.2 + (1 - arrive) * 5.5 + Math.sin(t * 0.7 + i) * 0.04 * idle, 0);
+      prop.group.rotation.set(-0.08 + state.py * 0.12, f.az + Math.PI + 0.55 + Math.sin(t * 0.35) * 0.3 * idle + state.px * 0.5 + rel * 2.6 + (1 - arrive) * 3.2, 0.06);
+    });
     laptop.rotation.set(Math.sin(t * 0.43) * 0.012 * idle * calmDown - 0.1 * slant + state.py * 0.06 * (1 - state.play), 0.3 * slant + state.px * 0.11 * (1 - state.play) + Math.sin(t * 0.22) * 0.012 * idle * calmDown, Math.sin(t * 0.37) * 0.01 * idle * calmDown + 0.13 * slant);
 
     // projects: the screen swaps from the mark to the current project, dipping to black in between
@@ -1281,6 +1369,7 @@ export function createProductScene(
     backTitle.position.y = f.titleY;
     backTitle.scale.setScalar(portrait ? 0.62 : 1);
     skyMat.uniforms.uCalm.value = calm;
+    skyMat.uniforms.uSide.value = side;
     floodNow.set(f.fr, f.fg, f.fb);
     const floodOn = f.floodOn;
     floodAt.set(0, night ? 0.1 : 1.1, 0).applyMatrix4(laptop.matrixWorld).project(camera);
@@ -1290,14 +1379,14 @@ export function createProductScene(
     flood.color.setRGB(floodNow.x, floodNow.y, floodNow.z, THREE.SRGBColorSpace);
     // with the lid shut the lamp would rake straight across it and wash the mark out, so it is turned down
     flood.intensity = floodOn * 9 * f.floodDim;
-    grade.uniforms.uMood.value = 1 - calm;
+    grade.uniforms.uMood.value = Math.max(1 - calm, side);
     grade.uniforms.uTime.value = still ? 0 : t;
     skyMat.uniforms.uTime.value = still ? 0 : t;
     fill.intensity = mix(4.6, 1.5, calm);
     // a soft bleed of the bright air over the laptop's edges ties the two together
     bloom.strength = mix(0.2, 0.1, calm);
     bloom.threshold = mix(2.2, 3.4, calm);
-    dustMat.opacity = 0.6 * (1 - calm);
+    dustMat.opacity = 0.6 * Math.max(1 - calm, side);
     sun.intensity = mix(4.2, 2.1, calm);
     renderer.toneMappingExposure = f.expo;
     skyMat.uniforms.uGain.value = 1 / renderer.toneMappingExposure;
@@ -1371,6 +1460,11 @@ export function createProductScene(
     },
     setPlay,
     setQuality,
+    setSide(amount, page) {
+      if (amount > 0) buildProps();
+      state.side = amount;
+      state.sidePage = page;
+    },
     /** A key for whatever is open on the laptop, while it is opened up to play. Returns true when it was used. */
     key(k) {
       if (!playTo || !os.key(k)) return false;
@@ -1383,6 +1477,8 @@ export function createProductScene(
     },
     dispose() {
       cancelAnimationFrame(raf);
+      window.clearInterval(phoneClock);
+      phone?.dispose();
       canvas.removeEventListener("pointermove", onHover);
       canvas.removeEventListener("pointerleave", onLeave);
       canvas.removeEventListener("click", onClick);
