@@ -42,6 +42,7 @@ export default function PhonePreview() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     // pose = turn x, y, z in degrees, then the distance and where the camera looks (mm): one phone, seen at an angle
     setBench(ref ? { ref, z: Number(q.get("z")) || 1, cx: Number(q.get("cx") ?? 0.5), cy: Number(q.get("cy") ?? 0.5), pose: q.get("pose")?.split(",").map(Number) ?? null } : null);
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setAsked(true);
   }, []);
 
