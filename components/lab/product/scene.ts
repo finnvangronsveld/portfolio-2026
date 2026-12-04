@@ -605,7 +605,7 @@ export function createProductScene(
     report();
   };
   const coarse = window.matchMedia("(pointer: coarse)").matches;
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance" });
   // a little more than the screen needs, so thin edges and highlights on the laptop stay as crisp as the type
   const fullRatio = coarse ? Math.min(window.devicePixelRatio, 2) : Math.min(Math.max(window.devicePixelRatio, 1) * 1.4, 2.6);
   renderer.setPixelRatio(fullRatio);
@@ -614,7 +614,8 @@ export function createProductScene(
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
   // lens glow: only what is brighter than white blooms (the sun, the lit mark, the screen)
-  const fullSamples = Math.min(renderer.capabilities.maxSamples, coarse ? 4 : 8);
+  // 4 samples on top of rendering larger than the screen is already as smooth as 8 was, at half the cost per pass
+  const fullSamples = Math.min(renderer.capabilities.maxSamples, 4);
   const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType, samples: fullSamples }));
   const bloom = new UnrealBloomPass(new THREE.Vector2(2, 2), 0.24, 0.8, 1.2);
 
@@ -933,6 +934,9 @@ export function createProductScene(
     if (!w || !h || (w === lastW && h === lastH)) return;
     lastW = w;
     lastH = h;
+    // never more than about five million pixels a frame, however large the window: beyond that the extra
+    // sharpness cannot be seen and the cost is all there is
+    renderer.setPixelRatio(Math.min(wantRatio, Math.max(1, Math.sqrt(5_200_000 / (w * h)))));
     renderer.setSize(w, h, false);
     composer.setPixelRatio(renderer.getPixelRatio());
     composer.setSize(w, h);
@@ -952,12 +956,13 @@ export function createProductScene(
   // less, no smoothing passes, no glow, no shadow from the sun, no drifting motes.
   let tier = 0;
   let auto = true;
+  let wantRatio = fullRatio;
   let slow = 0;
   let quick = 0;
   function setTier(n: number) {
     tier = n;
     const dpr = Math.max(window.devicePixelRatio, 1);
-    renderer.setPixelRatio(n === 0 ? fullRatio : n === 1 ? Math.min(fullRatio, dpr * 1.1, 1.5) : Math.min(dpr, 1));
+    wantRatio = n === 0 ? fullRatio : n === 1 ? Math.min(fullRatio, dpr * 1.1, 1.5) : Math.min(dpr, 1);
     const samples = n === 0 ? fullSamples : n === 1 ? Math.min(fullSamples, 4) : 0;
     composer.renderTarget1.samples = samples;
     composer.renderTarget2.samples = samples;
