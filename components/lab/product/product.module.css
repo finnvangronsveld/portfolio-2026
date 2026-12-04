@@ -209,11 +209,13 @@
   .cue i::after { animation: none; }
 }
 
-/* plain graphics: a switch in the corner, and no glass bending behind the menu */
-.low { position: absolute; left: clamp(16px, 3vw, 40px); bottom: max(14px, env(safe-area-inset-bottom)); z-index: 6; appearance: none; border: 0; background: transparent; padding: 8px 0; display: inline-flex; align-items: center; gap: 8px; cursor: pointer; color: var(--ink); font: 400 10px/1 var(--serif); letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.5; transition: opacity 0.3s ease; }
-.low::before { content: ""; width: 7px; height: 7px; border-radius: 50%; border: 1px solid currentColor; transition: background-color 0.3s ease; }
-.low[aria-pressed="true"] { opacity: 0.85; }
-.low[aria-pressed="true"]::before { background: currentColor; }
+/* plain graphics: a small switch, top right, and no glass bending behind the menu */
+.low { position: absolute; right: clamp(16px, 3vw, 40px); top: calc(max(14px, env(safe-area-inset-top)) + 4px); z-index: 6; appearance: none; border: 0; background: transparent; padding: 8px 0; min-height: 36px; display: inline-flex; align-items: center; gap: 9px; cursor: pointer; color: var(--ink); font: 400 10px/1 var(--serif); letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.6; transition: opacity 0.3s ease; }
+.low::after { content: ""; order: 2; width: 26px; height: 14px; border-radius: 999px; border: 1px solid currentColor; background: radial-gradient(circle at center, currentColor 0 4px, transparent 4.6px) no-repeat; background-size: 12px 12px; background-position: 0 50%; transition: background-position 0.3s cubic-bezier(0.3, 0.7, 0.2, 1), background-color 0.3s ease; }
+.low[aria-pressed="true"] { opacity: 0.95; }
+.low[aria-pressed="true"]::after { background-position: 100% 50%; background-color: color-mix(in srgb, currentColor 22%, transparent); }
 .low:hover { opacity: 1; }
 .low:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
 .root[data-lite] .nav { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgb(244 241 236 / 0.86); }
+/* on a phone the menu fills the top row, so the switch sits just under it */
+@media (max-width: 800px) { .low { top: calc(max(14px, env(safe-area-inset-top)) + 50px); } }
