@@ -213,7 +213,7 @@ export function createPhone(reflections?: THREE.Texture): Phone {
   };
 
   // polished aluminium, in the pale champagne the Olive phone has
-  const metal = keep(new THREE.MeshStandardMaterial({ color: 0xeedcb4, metalness: 1, roughness: 0.07, envMapIntensity: 0.88 }));
+  const metal = keep(new THREE.MeshStandardMaterial({ color: 0xf3f1ec, metalness: 1, roughness: 0.07, envMapIntensity: 1.05 }));
   // satin-matte glass: a soft sheen rather than a mirror, the colour sitting under a thin clear layer
   const satin = keep(satinTexture());
   const back = keep(
@@ -255,7 +255,7 @@ export function createPhone(reflections?: THREE.Texture): Phone {
   // the mark on the back: glossy on the matte glass
   const mark = new THREE.Mesh(
     keep(new THREE.PlaneGeometry(13.6 * (512 / 472), 13.6 * (512 / 472))),
-    keep(new THREE.MeshPhysicalMaterial({ color: 0xd4c69c, metalness: 0.7, roughness: 0.22, envMapIntensity: 0.6, alphaMap: keep(markTexture()), transparent: true, depthWrite: false })),
+    keep(new THREE.MeshPhysicalMaterial({ color: 0xdfdbcf, metalness: 0.7, roughness: 0.2, envMapIntensity: 0.7, alphaMap: keep(markTexture()), transparent: true, depthWrite: false })),
   );
   mark.rotation.y = Math.PI;
   mark.position.set(0, -1.2, -PHONE.d / 2 - 0.05);
@@ -297,7 +297,7 @@ export function createPhone(reflections?: THREE.Texture): Phone {
   key(42.5, 54.2);
   key(61.7, 82.7);
   // the antenna breaks: thin plastic lines across the metal band
-  const line = keep(new THREE.MeshStandardMaterial({ color: 0xcdc4ae, metalness: 0.1, roughness: 0.55 }));
+  const line = keep(new THREE.MeshStandardMaterial({ color: 0xd2d0c9, metalness: 0.1, roughness: 0.55 }));
   const flat = PHONE.d - 2 * EDGE;
   for (const y of [51, -61.5])
     for (const side of [-1, 1]) {
