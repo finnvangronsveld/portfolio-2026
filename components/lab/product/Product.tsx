@@ -800,7 +800,7 @@ export default function Product() {
             <summary>Credits</summary>
             <p>Laptop model: &ldquo;Laptop (Dell XPS)&rdquo; by LagzDesign, CC BY 4.0, adapted.</p>
             <p>Car: &ldquo;2021 Porsche 911 Turbo S (992)&rdquo; by Ddiaz Design, CC BY-NC-SA 4.0, repainted.</p>
-            <p>Camera: &ldquo;Sony A7iii&rdquo; by me_blender, CC BY 4.0.</p>
+            <p>Camera: &ldquo;Sony Alpha 3&rdquo; by Khem Jay, Sketchfab Standard licence.</p>
             <p>Turntable: &ldquo;MK2 1210 Turntable - Old&rdquo; by GRIP420, CC BY 4.0.</p>
           </details>
 

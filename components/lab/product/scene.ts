@@ -969,9 +969,9 @@ export function createProductScene(
     // "2021 Porsche 911 Turbo S (992)" by Ddiaz Design, CC BY-NC-SA 4.0; repainted dark green here
     // shot: low and close on the front corner, the car too big for the frame, its tail running out of the picture
     { page: 1, url: "/lab/product/props/porsche.glb", label: "Porsche 911 Turbo S", span: W * 2.9, pitch: -0.05, yaw: -0.88, roll: 0.03, at: [2.15, -0.5, 1.2] as [number, number, number], paint: { name: "RegionA1", color: 0x0c2a1a } },
-    // "Sony A7iii" by me_blender, CC BY 4.0
+    // "Sony Alpha 3" by Khem Jay, Sketchfab Free Standard licence
     // shot: looking almost straight into the lens, slightly from below
-    { page: 2, url: "/lab/product/props/camera.glb", label: "Sony a7 III · my camera", span: W * 1.45, pitch: -0.16, yaw: -0.8, roll: -0.08, at: [0.9, -0.1, 1.0] as [number, number, number], paint: null },
+    { page: 2, url: "/lab/product/props/camera.glb", label: "Sony a7 III · my camera", span: W * 1.6, pitch: -0.12, yaw: 0.22, roll: -0.06, at: [1.25, -0.2, 1.0] as [number, number, number], paint: null },
     // "MK2 1210 Turntable - Old" by GRIP420, CC BY 4.0
     // shot: from over the DJ's shoulder, the platter large in the foreground and the deck falling away
     { page: 3, url: "/lab/product/props/turntable.glb", label: "Turntable", span: W * 2.2, pitch: 0.78, yaw: 0.5, roll: -0.16, at: [2.5, -0.9, 1.4] as [number, number, number], paint: null },
@@ -1383,7 +1383,8 @@ export function createProductScene(
       const [right, up, near] = prop.at;
       const sx = Math.sin(f.az);
       const cx = Math.cos(f.az);
-      const lift = 1.15 + up * tight - rel * 7.5 + (1 - arrive) * 7.5;
+      // (a tall phone screen sees much further up and down, so the neighbours wait further away there)
+      const lift = 1.15 + up * tight - rel * (portrait ? 14 : 7.5) + (1 - arrive) * (portrait ? 14 : 7.5);
       const r = portrait ? 0 : right;
       prop.group.position.set(cx * r + sx * near * tight, lift, -sx * r + cx * near * tight);
       prop.group.rotation.order = "YXZ";
