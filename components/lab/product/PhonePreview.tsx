@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type React from "react";
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import { createPhone, PHONE, type Phone } from "./phone";
+import { createPhone, PHONE, studioReflections, type Phone } from "./phone";
 
 /** A quiet lock screen: the phone's own green, the date and the time. */
 function paintScreen(phone: Phone) {
@@ -65,6 +65,7 @@ export default function PhonePreview() {
     keyLight.position.set(-120, 420, 380);
     scene.add(keyLight);
 
+    const studio = studioReflections(renderer);
     const phones: Phone[] = [];
     let camera: THREE.Camera;
     let frame: (w: number, h: number) => void;
@@ -79,7 +80,7 @@ export default function PhonePreview() {
       persp.lookAt(lx, ly, 0);
       camera = persp;
       spin = false;
-      const phone = createPhone();
+      const phone = createPhone(studio);
       // back towards you first; then lean it away (rx), swing it (ry) and roll it (rz), all as the camera sees it
       const turnTo = (x: number, y: number, z: number) => new THREE.Quaternion().setFromEuler(new THREE.Euler(THREE.MathUtils.degToRad(x), THREE.MathUtils.degToRad(y), THREE.MathUtils.degToRad(z)));
       phone.group.quaternion.copy(turnTo(0, 0, rz)).multiply(turnTo(0, ry, 0)).multiply(turnTo(rx, 0, 0)).multiply(turnTo(0, 180, 0));
@@ -102,7 +103,7 @@ export default function PhonePreview() {
         { x: 0.226 * worldW, ry: 0 },
       ];
       for (const p of lay) {
-        const phone = createPhone();
+        const phone = createPhone(studio);
         phone.group.position.x = p.x;
         phone.group.rotation.y = p.ry;
         paintScreen(phone);
@@ -149,7 +150,7 @@ export default function PhonePreview() {
     } else {
       const persp = new THREE.PerspectiveCamera(26, 1, 10, 4000);
       camera = persp;
-      const phone = createPhone();
+      const phone = createPhone(studio);
       paintScreen(phone);
       scene.add(phone.group);
       phones.push(phone);
@@ -215,6 +216,7 @@ export default function PhonePreview() {
       el.removeEventListener("pointercancel", up);
       phones.forEach((p) => p.dispose());
       env.dispose();
+      studio.dispose();
       pmrem.dispose();
       room.dispose();
       renderer.dispose();
