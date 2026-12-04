@@ -219,7 +219,7 @@ export function createPhone(reflections?: THREE.Texture): Phone {
   const back = keep(
     new THREE.MeshPhysicalMaterial({ color: 0x7b826d, map: keep(falloffTexture()), metalness: 0, roughness: 0.52, roughnessMap: satin, clearcoat: 0.1, clearcoatRoughness: 0.6, envMapIntensity: 0.6, sheen: 0.2, sheenRoughness: 0.5, sheenColor: new THREE.Color(0xb9bf9c) }),
   );
-  const blackGlass = keep(new THREE.MeshPhysicalMaterial({ color: 0x030304, metalness: 0, roughness: 0.05, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 0.1 }));
+  const blackGlass = keep(new THREE.MeshPhysicalMaterial({ color: 0x030304, metalness: 0, roughness: 0.05, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 0.05 }));
   const dark = keep(new THREE.MeshStandardMaterial({ color: 0x0a0a0b, metalness: 0.2, roughness: 0.45 }));
 
   // body: the frame all the way round, with the glass plates laid into its two faces
