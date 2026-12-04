@@ -961,16 +961,20 @@ export function createProductScene(
 
   // The personal side story swaps the laptop for other things, one per page. They are only built when the
   // visitor first goes there. (Page 1: the phone. The other pages' objects are still to come.)
-  type Prop = { group: THREE.Group; label: string; size: number; pitch: number; yaw: number; roll: number };
+  /** `at` = where it hangs as the camera sees it: to the right, up, and towards you (scene units; shrunk on a phone). */
+  type Prop = { group: THREE.Group; label: string; size: number; pitch: number; yaw: number; roll: number; at: [number, number, number] };
   const props: (Prop | null)[] = [null, null, null, null];
   /** The downloaded models, one per page after the phone: where they are, how large they stand, how they are turned. */
   const PROP_FILES = [
     // "2021 Porsche 911 Turbo S (992)" by Ddiaz Design, CC BY-NC-SA 4.0; repainted dark green here
-    { page: 1, url: "/lab/product/props/porsche.glb", label: "Porsche 911 Turbo S", span: W * 1.7, pitch: 0.1, yaw: 0.75, roll: 0, paint: { name: "RegionA1", color: 0x0c2a1a } },
+    // shot: low and close on the front corner, the car too big for the frame, its tail running out of the picture
+    { page: 1, url: "/lab/product/props/porsche.glb", label: "Porsche 911 Turbo S", span: W * 2.9, pitch: -0.05, yaw: -0.88, roll: 0.03, at: [2.15, -0.5, 1.2] as [number, number, number], paint: { name: "RegionA1", color: 0x0c2a1a } },
     // "Sony A7iii" by me_blender, CC BY 4.0
-    { page: 2, url: "/lab/product/props/camera.glb", label: "Sony a7 III · my camera", span: W * 0.95, pitch: 0.05, yaw: 0.5, roll: 0, paint: null },
+    // shot: looking almost straight into the lens, slightly from below
+    { page: 2, url: "/lab/product/props/camera.glb", label: "Sony a7 III · my camera", span: W * 1.45, pitch: -0.16, yaw: -0.8, roll: -0.08, at: [0.9, -0.1, 1.0] as [number, number, number], paint: null },
     // "MK2 1210 Turntable - Old" by GRIP420, CC BY 4.0
-    { page: 3, url: "/lab/product/props/turntable.glb", label: "Turntable", span: W * 1.15, pitch: 0.55, yaw: 0.45, roll: 0, paint: null },
+    // shot: from over the DJ's shoulder, the platter large in the foreground and the deck falling away
+    { page: 3, url: "/lab/product/props/turntable.glb", label: "Turntable", span: W * 2.2, pitch: 0.78, yaw: 0.5, roll: -0.16, at: [2.5, -0.9, 1.4] as [number, number, number], paint: null },
   ];
   let phone: Phone | null = null;
   let propOver: string | null = null;
@@ -1002,7 +1006,7 @@ export function createProductScene(
     holder.add(phone.group);
     holder.visible = false;
     scene.add(holder);
-    props[0] = { group: holder, label: "Pixel 11 Pro · my phone", size: (W * 1.02) / PHONE.h, pitch: -0.08, yaw: Math.PI + 0.55, roll: 0.06 };
+    props[0] = { group: holder, label: "Pixel 11 Pro · my phone", size: (W * 1.5) / PHONE.h, pitch: -0.42, yaw: Math.PI + 0.62, roll: 0.5, at: [0.9, -0.15, 0.8] };
     const studio = studioReflections(renderer);
     for (const file of PROP_FILES)
       new GLTFLoader().loadAsync(file.url).then(
@@ -1039,7 +1043,7 @@ export function createProductScene(
           stand.add(root);
           stand.visible = false;
           scene.add(stand);
-          props[file.page] = { group: stand, label: file.label, size: file.span / Math.max(size.x, size.y, size.z), pitch: file.pitch, yaw: file.yaw, roll: file.roll };
+          props[file.page] = { group: stand, label: file.label, size: file.span / Math.max(size.x, size.y, size.z), pitch: file.pitch, yaw: file.yaw, roll: file.roll, at: file.at };
         },
         (e) => console.error(e),
       );
@@ -1371,9 +1375,19 @@ export function createProductScene(
       const rel = i - state.sidePage;
       prop.group.visible = side > 0.01 && Math.abs(rel) < 1.3;
       if (!prop.group.visible) return;
-      prop.group.scale.setScalar(prop.size);
-      prop.group.position.set(0, 1.15 - rel * 5.2 + (1 - arrive) * 5.5 + Math.sin(t * 0.7 + i) * 0.04 * idle, 0);
-      prop.group.rotation.set(prop.pitch + state.py * 0.12, f.az + prop.yaw + Math.sin(t * 0.35) * 0.3 * idle + state.px * 0.5 + rel * 2.6 + (1 - arrive) * 3.2, prop.roll);
+      // each one is framed like a film shot: large, off-centre, cut by the edge of the picture, and nearly still.
+      // It only drifts a few degrees and creeps closer, the way a slow dolly move does.
+      const tight = portrait ? 0.56 : 1;
+      const creep = 1 + 0.035 * Math.sin(t * 0.21 + i) * idle;
+      prop.group.scale.setScalar(prop.size * tight * creep);
+      const [right, up, near] = prop.at;
+      const sx = Math.sin(f.az);
+      const cx = Math.cos(f.az);
+      const lift = 1.15 + up * tight - rel * 7.5 + (1 - arrive) * 7.5;
+      const r = portrait ? 0 : right;
+      prop.group.position.set(cx * r + sx * near * tight, lift, -sx * r + cx * near * tight);
+      prop.group.rotation.order = "YXZ";
+      prop.group.rotation.set(prop.pitch + state.py * 0.05 - rel * 0.5, f.az + prop.yaw + Math.sin(t * 0.17 + i * 2) * 0.07 * idle + state.px * 0.12 + rel * 1.1 + (1 - arrive) * 1.6, prop.roll);
     });
     laptop.rotation.set(Math.sin(t * 0.43) * 0.012 * idle * calmDown - 0.1 * slant + state.py * 0.06 * (1 - state.play), 0.3 * slant + state.px * 0.11 * (1 - state.play) + Math.sin(t * 0.22) * 0.012 * idle * calmDown, Math.sin(t * 0.37) * 0.01 * idle * calmDown + 0.13 * slant);
 
